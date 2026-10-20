@@ -36,10 +36,12 @@ interface LState {
   feedWarned: boolean;
   spindleWarned: boolean;
   toolWarned: boolean;
-  /** G71 두 줄 형식 첫 블록으로 절입량이 정해졌는지 */
+  /** G71/G72 두 줄 형식 첫 블록으로 절입량이 정해졌는지 */
   roughDepthSet: boolean;
   /** G96 주속 일정 제어 중인지 */
   css: boolean;
+  /** G96 중 G32 경고를 이미 냈는지 (G96 을 다시 지령하면 초기화) */
+  threadCssWarned: boolean;
 }
 
 const initial = (): LState => ({
@@ -56,12 +58,13 @@ const initial = (): LState => ({
   toolWarned: false,
   roughDepthSet: false,
   css: false,
+  threadCssWarned: false,
 });
 
 const unknown = (): LState => ({ ...initial(), motion: undefined, feed: 'unknown', spindle: 'unknown', maxRpmSet: true, toolSelected: undefined });
 
 const PROGRAM_END_CODES: ReadonlySet<number> = new Set([2, 30, 99]);
-const CUTTING: ReadonlySet<number> = new Set([1, 2, 3]);
+const CUTTING: ReadonlySet<number> = new Set([1, 2, 3, 32]);
 const DISPLAY_DIGITS = 3;
 const fmt = (v: number): string => v.toFixed(DISPLAY_DIGITS);
 
@@ -177,6 +180,7 @@ function applyModal(s: LState, v: BlockView, report: Report): void {
     else if (group === LatheGroup.Units) s.units = g === 20 ? 'inch' : 'mm';
     else if (group === LatheGroup.SurfaceSpeed) {
       s.css = g === 96;
+      s.threadCssWarned = false;
       if (g === 96 && !s.maxRpmSet) report(CheckCode.LatheCssWithoutLimit, w.column);
     } else if (group === LatheGroup.WorkCoord) {
       s.r = undefined;
@@ -226,6 +230,10 @@ function motionRule(v: BlockView, s: LState, report: Report): void {
   if (s.toolSelected === false && !s.toolWarned) {
     report(CheckCode.LatheNoToolSelected, col, { code });
     s.toolWarned = true;
+  }
+  if (s.motion === 32 && s.css && !s.threadCssWarned) {
+    report(CheckCode.ThreadWithCss, v.gWords.find((w) => w.value === 32)?.column ?? col);
+    s.threadCssWarned = true;
   }
 }
 
@@ -341,7 +349,12 @@ function threadGrooveRule(v: BlockView, s: LState, g: Word, report: Report): voi
   }
 }
 
-/** G71 / G70 블록 구조 검사 (두 줄·한 줄 형식), G76 / G75 는 threadGrooveRule */
+const ROUGH_FIRST: Readonly<Record<number, { letter: 'U' | 'W'; firstBlock: string }>> = {
+  71: { letter: 'U', firstBlock: 'G71 U2. R0.5' },
+  72: { letter: 'W', firstBlock: 'G72 W2. R0.5' },
+};
+
+/** G71 / G72 / G70 블록 구조 검사 (두 줄·한 줄 형식), G76 / G75 는 threadGrooveRule */
 function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>, report: Report): void {
   const g = v.gWords.find((w) => LATHE_CYCLE_G.has(w.value));
   if (!g) return;
@@ -349,17 +362,19 @@ function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>
   const code = formatCode('G', g.value);
   const p = v.get('P');
   const q = v.get('Q');
-  if (g.value === 71 && !p && !q) {
-    // 두 줄 형식 첫 블록 (U = 절입량, R = 후퇴량)
-    if (v.get('U')) s.roughDepthSet = true;
-    else report(CheckCode.CycleRoughDepthMissing, g.column);
+  const rough = ROUGH_FIRST[g.value];
+  const depthParams = rough && { code, letter: rough.letter, firstBlock: rough.firstBlock };
+  if (rough && !p && !q) {
+    // 두 줄 형식 첫 블록 (U(G71)·W(G72) = 절입량, R = 후퇴량)
+    if (v.get(rough.letter)) s.roughDepthSet = true;
+    else report(CheckCode.CycleRoughDepthMissing, g.column, depthParams);
     return;
   }
   if (!p || !q) {
     report(CheckCode.CycleShapeRangeMissing, g.column, { code });
     return;
   }
-  if (g.value === 71 && !v.get('D') && !s.roughDepthSet) report(CheckCode.CycleRoughDepthMissing, g.column);
+  if (rough && !v.get('D') && !s.roughDepthSet) report(CheckCode.CycleRoughDepthMissing, g.column, depthParams);
   for (const [letter, w] of [
     ['P', p],
     ['Q', q],

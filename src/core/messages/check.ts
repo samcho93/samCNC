@@ -95,8 +95,8 @@ const CHECK_MESSAGES: Record<CheckCodeValue, MessageDef> = {
   },
   [CheckCode.CycleRoughDepthMissing]: {
     severity: 'error',
-    message: 'G71 1회 절입량이 없습니다.',
-    hint: '두 줄 형식: 앞 블록에 G71 U2. R0.5 (U = 절입량). 한 줄 형식: D2000 (소수점 없이 0.001mm 단위).',
+    message: '{code} 1회 절입량이 없습니다.',
+    hint: '두 줄 형식: 앞 블록에 {firstBlock} ({letter} = 절입량). 한 줄 형식: D2000 (소수점 없이 0.001mm 단위).',
   },
   [CheckCode.CycleShapeBlockMissing]: {
     severity: 'error',

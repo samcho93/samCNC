@@ -27,6 +27,9 @@ import latheG71Concave from './lathe/L13-g71-concave.nc?raw';
 import latheThreadTwo from './lathe/L06-thread-two-block.nc?raw';
 import latheThreadOne from './lathe/L07-thread-one-block.nc?raw';
 import latheThreadErrors from './lathe/L14-thread-errors.nc?raw';
+import latheG72Facing from './lathe/L08-g72-facing.nc?raw';
+import latheG32Thread from './lathe/L09-g32-thread.nc?raw';
+import latheG72G32Errors from './lathe/L15-g72-g32-errors.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
@@ -214,6 +217,22 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'lathe',
+    id: 'L08-g72-facing',
+    category: 'normal',
+    title: 'G72 단면 황삭 + G70 정삭',
+    description: '지름보다 길이가 짧은 플랜지형 부품을 G72 로 Z 방향으로 나누어 깎습니다. 정삭은 G41 입니다. 왜 G42 가 아닐까요?',
+    source: latheG72Facing,
+  },
+  {
+    machine: 'lathe',
+    id: 'L09-g32-thread',
+    category: 'normal',
+    title: 'G32 나사 절삭 (직접 절입)',
+    description: 'M30×1.5 나사를 G32 로 다섯 번에 나누어 깎습니다. G76 한 블록이 하는 일을 블록마다 직접 써 봅니다.',
+    source: latheG32Thread,
+  },
+  {
+    machine: 'lathe',
     id: 'L11-lathe-errors',
     category: 'error',
     title: '선반 오류 찾기',
@@ -243,6 +262,14 @@ export const SAMPLES: readonly Sample[] = [
     title: '나사 가공 오류 찾기',
     description: '나사를 깎기 전 주축 지령, 나사산 높이, 빠진 값을 확인하세요.',
     source: latheThreadErrors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L15-g72-g32-errors',
+    category: 'error',
+    title: 'G72 · G32 오류 찾기',
+    description: '단면 황삭의 첫 블록과, 나사를 깎기 전 주축 지령을 확인하세요.',
+    source: latheG72G32Errors,
   },
   {
     machine: 'lathe',

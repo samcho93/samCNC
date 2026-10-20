@@ -7,5 +7,5 @@
 |---|---|---|---|---|
 | `src/render/ToolModel.ts` (코드로 생성) | 3D 공구·홀더 형상 | 자체 제작 (원기둥·원뿔·반구 조합) | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |
 | `src/render/StockMesh.ts` (코드로 생성) | 3D 소재 메시 | 자체 제작 (높이맵) | 프로젝트 자체 | |
-| `src/assets/samples/**/*.nc` | 학습용 샘플 NC 프로그램 (머시닝센터 13개, 선반 13개) | 자체 작성 | 프로젝트 자체 | 목록·정답은 `docs/SAMPLES.md` |
+| `src/assets/samples/**/*.nc` | 학습용 샘플 NC 프로그램 (머시닝센터 13개, 선반 16개) | 자체 작성 | 프로젝트 자체 | 목록·정답은 `docs/SAMPLES.md` |
 | `src/render/LatheStockMesh.ts`, `src/render/LatheToolModel.ts` (코드로 생성) | 선반 소재·척·공구(인서트·홀더·드릴·홈 바이트·나사 바이트) 형상 | 자체 제작 | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |

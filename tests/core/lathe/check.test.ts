@@ -36,9 +36,9 @@ M30
 
 describe('선반 문법 검사: 오류·경고', () => {
   it(`${CheckCode.LathePlannedCode}: 아직 실행하지 않는 선반 사이클`, () => {
-    const d = checkLatheProgram(prog('G72 W2. R0.5')).diagnostics;
+    const d = checkLatheProgram(prog('G74 R0.5')).diagnostics;
     expect(d.map((x) => x.code)).toEqual([CheckCode.LathePlannedCode]);
-    expect(d[0]?.message).toContain('G72');
+    expect(d[0]?.message).toContain('G74');
   });
 
   it(`${CheckCode.LatheUnsupportedAddress}: Y 축은 선반에서 쓰지 않는다`, () => {

@@ -113,18 +113,18 @@ const INTERP_MESSAGES: Record<InterpCodeValue, MessageDef> = {
   },
   [InterpCode.CycleTypeIINotSupported]: {
     severity: 'error',
-    message: 'G71 형상 첫 블록(N{n})에 Z(W) 이동이 있어 Type II(오목 형상)가 됩니다. 이 시뮬레이터는 Type I 만 지원합니다.',
-    hint: '형상 첫 블록은 X(U) 만 지령하세요. 예: N10 G00 X20.',
+    message: '{code} 형상 첫 블록(N{n})에 {axis} 이동이 있어 Type II(오목 형상)가 됩니다. 이 시뮬레이터는 Type I 만 지원합니다.',
+    hint: '형상 첫 블록은 {only} 만 지령하세요. 예: {example}',
   },
   [InterpCode.CycleNotMonotone]: {
     severity: 'error',
-    message: 'G71 형상(N{ns}~N{nf})이 단조 증가가 아닙니다. Type I 은 지름이 줄어드는(오목한) 부분을 깎을 수 없습니다.',
-    hint: '형상을 따라갈 때 X 는 줄지 않고 Z 는 늘지 않게 하세요. 오목한 부분은 별도로 가공하세요.',
+    message: '{code} 형상(N{ns}~N{nf})이 한 방향으로만 이어지지 않습니다. Type I 은 오목한 부분을 깎을 수 없습니다.',
+    hint: '{shape} 오목한 부분은 별도로 가공하세요.',
   },
   [InterpCode.CycleInnerNotSupported]: {
     severity: 'error',
-    message: 'G71 시작점이 형상보다 안쪽(내경 가공)입니다. 내경 황삭은 보링 공구가 필요해 아직 지원하지 않습니다.',
-    hint: '외경 황삭은 시작점 X 를 소재 지름보다 크게 하세요.',
+    message: '{code} 시작점이 형상보다 안쪽입니다. 내경 황삭은 보링 공구가 필요해 아직 지원하지 않습니다.',
+    hint: '{inner}',
   },
   [InterpCode.CycleShapeEmpty]: {
     severity: 'error',
@@ -142,8 +142,8 @@ const INTERP_MESSAGES: Record<InterpCodeValue, MessageDef> = {
   },
   [InterpCode.CycleDepthMissing]: {
     severity: 'error',
-    message: 'G71 1회 절입량이 없습니다.',
-    hint: '두 줄 형식이면 앞 블록에 G71 U2. R0.5, 한 줄 형식이면 D 를 쓰세요.',
+    message: '{code} 1회 절입량이 없습니다.',
+    hint: '두 줄 형식이면 앞 블록에 {firstBlock}, 한 줄 형식이면 D 를 쓰세요.',
   },
   [InterpCode.SetPositionWithTransform]: {
     severity: 'error',

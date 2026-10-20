@@ -216,6 +216,35 @@ describe('선반 나사 축 예제 (G71·G70 → G75 → G76)', () => {
     expect(radiusAt(r, -32)).toBeCloseTo(20, 1);
   });
 
+  it('L08-g72-facing: 진단·충돌 없음, Ø44 (Z−12~−8), Ø24 (Z−4~−1), 그 뒤는 소재 Ø50', () => {
+    const r = analyzeLathe('L08-g72-facing');
+    expect(r.diagnostics).toEqual([]);
+    expect(r.sim.collisions).toEqual([]);
+    expect(radiusAt(r, -10)).toBeCloseTo(22, 2);
+    expect(radiusAt(r, -2.5)).toBeCloseTo(12, 2);
+    expect(radiusAt(r, -20)).toBeCloseTo(25, 3);
+  });
+
+  it('L09-g32-thread: 진단·충돌 없음, 나사 골 Ø27.96 ~ 산 Ø29.8, Z−20 뒤는 Ø29.8', () => {
+    const r = analyzeLathe('L09-g32-thread');
+    expect(r.diagnostics).toEqual([]);
+    expect(r.sim.collisions).toEqual([]);
+    let min = Infinity;
+    let max = -Infinity;
+    for (let z = -12; z < -10.5; z += r.profile.cell) {
+      min = Math.min(min, radiusAt(r, z));
+      max = Math.max(max, radiusAt(r, z));
+    }
+    expect(min).toBeCloseTo(13.98, 1);
+    expect(max).toBeCloseTo(14.9, 2);
+    expect(radiusAt(r, -25)).toBeCloseTo(14.9, 2);
+  });
+
+  it('L15-g72-g32-errors: G72 첫 블록 절입량은 W, G96 상태의 G32', () => {
+    const codes = analyzeLathe('L15-g72-g32-errors').diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['E-CHK-609', 'W-CHK-613']));
+  });
+
   it('L14-thread-errors: G96 상태 나사, 나사산 높이 이상, 첫 절입량 Q 없음', () => {
     const codes = analyzeLathe('L14-thread-errors').diagnostics.map((d) => d.code);
     expect(codes).toEqual(expect.arrayContaining(['W-CHK-613', 'W-CHK-614', 'E-CHK-612']));

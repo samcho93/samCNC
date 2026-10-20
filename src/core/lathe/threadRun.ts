@@ -15,7 +15,7 @@ import type { BlockView } from '../gcode/view';
 import type { Flow } from '../interp/flow';
 import { vec } from '../interp/geom';
 import { InterpCode } from '../messages';
-import type { LatheEmitter, LatheState } from './interp';
+import type { LatheEmitter, LatheState } from './state';
 import { targetOf } from './target';
 import { grooveCycle, threadCycle, threadDepths, type ThreadMove } from './threadCycles';
 
