@@ -9,6 +9,7 @@ export const CollisionCode = {
   SpindleOffCut: 'E-COL-004',
   TravelLimit: 'E-COL-005',
   ToolNotInTable: 'W-COL-006',
+  ChuckContact: 'E-COL-007',
 } as const;
 
 export type CollisionCodeValue = (typeof CollisionCode)[keyof typeof CollisionCode];
@@ -17,6 +18,10 @@ export type CollisionCodeValue = (typeof CollisionCode)[keyof typeof CollisionCo
 export const RAPID_HINT_DESCENDING =
   '급속 이동은 소재 위 안전 높이(R점 등)까지만 하고, 소재 안으로는 G01 절삭 이송으로 들어가세요.';
 export const RAPID_HINT_LATERAL = 'XY로 이동하기 전에 Z축을 먼저 소재 위로 올리세요.';
+/** 선반: 중심 쪽(−X)으로 들어가는 급속 / 그 밖의 급속 */
+export const RAPID_HINT_LATHE_INWARD =
+  '급속 이동은 소재 바깥의 안전 위치까지만 하고, 소재 안으로는 G01 절삭 이송으로 들어가세요.';
+export const RAPID_HINT_LATHE_LATERAL = 'Z 방향으로 이동하기 전에 X축을 먼저 소재 바깥으로 빼세요.';
 
 const COLLISION_MESSAGES: Record<CollisionCodeValue, MessageDef> = {
   [CollisionCode.RapidIntoStock]: {
@@ -43,6 +48,11 @@ const COLLISION_MESSAGES: Record<CollisionCodeValue, MessageDef> = {
     severity: 'error',
     message: '{axis} 방향 이송 한계를 넘었습니다 (기계 좌표 {value}mm, 한계 {limit}mm).',
     hint: '작업 좌표계(G54~G59) 원점, 공구 길이 보정, 이동 지령 값을 확인하세요.',
+  },
+  [CollisionCode.ChuckContact]: {
+    severity: 'error',
+    message: '공구가 척과 충돌했습니다.',
+    hint: 'Z 방향 이동이 소재 돌출 길이(척 면 Z{face})를 넘지 않는지 확인하세요.',
   },
   [CollisionCode.ToolNotInTable]: {
     severity: 'warning',

@@ -26,7 +26,7 @@ export interface AnalysisResult {
  * 문법 검사 + 실행 단계 진단을 합친다.
  * 프로그램 끝 누락은 문법 검사(W-CHK-506)가 이미 알려 주면 실행 단계 경고(W-INT-005)는 뺀다.
  */
-export function mergeStaticDiagnostics(check: CheckResult, interp: InterpResult): Diagnostic[] {
+export function mergeStaticDiagnostics(check: CheckResult, interp: { diagnostics: readonly Diagnostic[] }): Diagnostic[] {
   const endReported = check.diagnostics.some((d) => d.code === CheckCode.ProgramEndMissing);
   const runDiags = interp.diagnostics.filter((d) => !(endReported && d.code === InterpCode.ProgramEndNotReached));
   return [...check.diagnostics, ...runDiags];

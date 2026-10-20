@@ -12,7 +12,9 @@ export type CollisionKind =
   /** 주축 정지 상태에서 소재를 깎음 */
   | 'spindleOff'
   /** 축 이송 한계 초과 */
-  | 'travel';
+  | 'travel'
+  /** (선반) 공구가 척에 닿음 */
+  | 'chuck';
 
 export type TravelAxis = 'X+' | 'X-' | 'Y+' | 'Y-' | 'Z+' | 'Z-';
 
