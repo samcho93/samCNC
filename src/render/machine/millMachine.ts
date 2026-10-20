@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../../core/types';
 import { disposeObject } from '../materials';
-import { machineMaterial, pendant, rod, SignalTower, slab } from './parts';
+import { bolt, decal, gasket, grille, machineMaterial, pendant, rod, SignalTower, slab } from './parts';
+import { nameplateTexture, warningTexture } from './textures';
 import type { MachineModel, MachineRunState } from './types';
 
 export interface MillMachineOptions {
@@ -89,6 +90,11 @@ export class MillMachine implements MachineModel {
     this.world.add(slab('casting', -COLUMN_WIDTH / 2, COLUMN_WIDTH / 2, THROAT, yBack, baseTop, columnTop));
     // Z 축 안내면
     for (const x of [-170, 170]) this.world.add(slab('steel', x - 28, x + 28, THROAT - 6, THROAT, baseTop + 200, columnTop - 40));
+    // 컬럼·베이스 볼트
+    for (const x of [-COLUMN_WIDTH / 2 + 40, COLUMN_WIDTH / 2 - 40]) {
+      for (const z of [baseTop + 60, columnTop - 60]) this.world.add(bolt(x, THROAT - 4, z, 'y', 12));
+    }
+    for (const x of [-520, 520]) for (const y of [yFront + 50, yBack - 50]) this.world.add(bolt(x, y, baseTop + 3, 'z', 14));
 
     // ── 주축 머리 (Z 로 움직인다, 공구 모델의 주축 원기둥 위)
     this.head.add(slab('casting', -190, 190, -130, THROAT - 6, 200, 640));
@@ -161,12 +167,18 @@ export class MillMachine implements MachineModel {
       d.add(slab('coverDark', x0, x0 + frame, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
       d.add(slab('coverDark', x1 - frame, x1, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
       d.add(slab('glass', x0 + frame, x1 - frame, cy0 - 48, cy0 - 42, doorZ0 + frame, doorZ1 - frame));
+      d.add(gasket(x0 + frame, x1 - frame, cy0 - 64, cy0 - 56, doorZ0 + frame, doorZ1 - frame, 10));
+      if (x0 < 0) d.add(decal(warningTexture('끼임 주의'), x0 + frame + 110, cy0 - 66, doorZ0 + frame + 120, 120, 120));
       // 손잡이
       const hx = x0 === 0 ? x0 + frame + 30 : x1 - frame - 30;
       d.add(slab('steel', hx - 10, hx + 10, cy0 - 95, cy0 - 60, (doorZ0 + doorZ1) / 2 - 150, (doorZ0 + doorZ1) / 2 + 150));
       c.add(d);
       this.doors.push({ group: d, open });
     }
+    // 명판 (위 띠 가운데), 옆 아래판 환기구
+    c.add(decal(nameplateTexture('VT-M600', 'VERTICAL MACHINING CENTER'), 0, cy0 - 32, (doorZ1 + cz1) / 2, 420, 130));
+    c.add(grille(cx0 + 40, cx0 + 260, cy0 - 31, floor + 120, doorZ0 - 120, 10));
+    c.add(grille(cx1 - 260, cx1 - 40, cy0 - 31, floor + 120, doorZ0 - 120, 10));
     // 안쪽 칩 받이 (경사판)
     c.add(slab('castingDark', cx0, cx1, cy0, cy1, floor + 60, floor + 90));
     // 작업등 (안쪽 뒤 위)

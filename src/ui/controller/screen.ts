@@ -3,6 +3,7 @@
  * 컨트롤러가 실행한 이동은 이 화면 전용 절삭 시뮬레이션 워커로 실시간 전달된다.
  */
 
+import * as THREE from 'three';
 import type { ControllerAlarm, MotionSink } from '../../core/controller/types';
 import type { Motion } from '../../core/interp';
 import { CollisionMarkers } from '../../render/CollisionMarkers';
@@ -89,6 +90,7 @@ export class ControllerScreen {
       this.machine = spec.createMachine(this.viewer);
       this.viewer.addWorld(this.machine.world);
       this.viewer.add(this.machine.content);
+      this.viewer.setStudio(new THREE.Box3().setFromObject(this.machine.world));
     } catch {
       viewHost.append(text('p', STRINGS.webglUnavailable, 'hint'));
     }
@@ -259,6 +261,8 @@ export class ControllerScreen {
     if (!this.machine) return;
     this.machine.world.visible = this.machineVisible;
     this.machine.content.visible = this.machineVisible;
+    // 실사풍 환경(바닥·그림자)은 기계를 보일 때만
+    this.viewer?.setStudio(this.machineVisible ? new THREE.Box3().setFromObject(this.machine.world) : undefined);
     this.moveMachine();
     this.viewer?.requestRender();
   }

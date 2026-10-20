@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Motion } from '../core/interp/types';
 import { buildPathData, motionPolyline, motionsOfBlock, type PathData } from './pathData';
+import { applyStudio, enableShadows, PLAIN_LIGHT, type Studio } from './studio';
 import { disposeLines, latheBaseMatrix, latheFrontDirection, latheSectionNormal, makeLines } from './viewGeometry';
 import { THEME } from './theme';
 
@@ -64,6 +65,10 @@ export class PathViewer {
   /** 움직이지 않는 기계 부분 (베이스·컬럼·커버 등, 화면 좌표) */
   private readonly worldGroup = new THREE.Group();
   private lathe = false;
+  private readonly ambient = new THREE.AmbientLight(0xffffff, PLAIN_LIGHT.ambient);
+  private readonly sun = new THREE.DirectionalLight(0xffffff, PLAIN_LIGHT.sun);
+  /** 실사풍 환경 (바닥·그림자·조명), 꺼져 있으면 undefined */
+  private studio: Studio | undefined;
   /** 단면 보기: 화면 −y 쪽 절반을 잘라낸다 (userData.sectionable 인 물체만) */
   private readonly sectionPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
   private section = false;
@@ -84,9 +89,8 @@ export class PathViewer {
     this.grid = new THREE.GridHelper(DEFAULT_VIEW_SIZE_MM * 2, 20, THEME.gridMajor, THEME.grid);
     this.grid.rotation.x = Math.PI / 2; // XY 평면에 눕힌다
     this.workOrigin.add(this.grid, new THREE.AxesHelper(20));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.set(0.4, -0.6, 1);
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
+    this.sun.position.set(0.4, -0.6, 1);
+    this.scene.add(this.ambient, this.sun);
     // 금속 재질(공구·홀더)용 환경 조명. 램버트 재질(소재)에는 영향이 없다
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), ENVIRONMENT_BLUR).texture;
@@ -155,6 +159,7 @@ export class PathViewer {
   /** 움직이지 않는 기계 부분 (화면 좌표) */
   addWorld(object: THREE.Object3D): void {
     this.worldGroup.add(object);
+    if (this.studio) enableShadows(object);
     this.requestRender();
   }
 
@@ -192,9 +197,23 @@ export class PathViewer {
     return this.lathe;
   }
 
+  /**
+   * 실사풍 렌더링 (톤 매핑·부드러운 그림자·공장 바닥·배경). bounds = 기계 전체 범위(화면 좌표), undefined 면 끈다.
+   * 경로 확인용 기본 화면은 끈 상태(가볍고 선이 잘 보임)로 쓴다.
+   */
+  setStudio(bounds: THREE.Box3 | undefined): void {
+    this.studio = applyStudio(
+      { renderer: this.renderer, scene: this.scene, ambient: this.ambient, sun: this.sun, roots: [this.extraGroup, this.worldGroup] },
+      this.studio,
+      bounds,
+    );
+    this.requestRender();
+  }
+
   /** 소재·공구 같은 물체를 장면에 넣는다 */
   add(object: THREE.Object3D): void {
     this.extraGroup.add(object);
+    if (this.studio) enableShadows(object);
     this.applySection(object);
     this.requestRender();
   }

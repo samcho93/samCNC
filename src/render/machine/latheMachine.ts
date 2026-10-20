@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../../core/types';
 import { disposeObject } from '../materials';
-import { machineMaterial, pendant, rod, SignalTower, slab } from './parts';
+import { bolt, decal, gasket, grille, machineMaterial, pendant, rod, SignalTower, slab } from './parts';
+import { nameplateTexture, warningTexture } from './textures';
 import type { MachineModel, MachineRunState } from './types';
 
 export interface LatheMachineOptions {
@@ -75,6 +76,11 @@ export class LatheMachine implements MachineModel {
     hs.add(slab('casting', A.x - 520, A.x, A.y - 260, A.y + 280, A.z - 340, A.z + 270));
     hs.add(slab('cover', A.x - 540, A.x - 20, A.y - 270, A.y + 300, A.z + 270, A.z + 330));
     hs.add(rod('castingDark', 'x', 125, A.x - 30, A.x + 2, A.y, A.z, 48));
+    // 주축 앞 링 볼트
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      hs.add(bolt(A.x + 3, A.y + Math.cos(a) * 105, A.z + Math.sin(a) * 105, 'x', 8));
+    }
     hs.add(slab('cover', A.x - 520, A.x - 300, A.y + 280, back, floor + 420, A.z + 330));
     this.world.add(hs);
     // 심압대 (오른쪽 끝, 물러나 있는 상태)
@@ -118,9 +124,14 @@ export class LatheMachine implements MachineModel {
     d.add(slab('coverDark', doorX0, doorX0 + f, cy0 - 70, cy0 - 40, winZ0, winZ1));
     d.add(slab('coverDark', doorX1 - f, doorX1, cy0 - 70, cy0 - 40, winZ0, winZ1));
     d.add(slab('glass', doorX0 + f, doorX1 - f, cy0 - 58, cy0 - 52, winZ0 + f, winZ1 - f));
+    d.add(gasket(doorX0 + f, doorX1 - f, cy0 - 74, cy0 - 66, winZ0 + f, winZ1 - f, 10));
+    d.add(decal(warningTexture('회전체 주의'), doorX1 - f - 120, cy0 - 76, winZ0 + f + 120, 120, 120));
     d.add(slab('steel', doorX0 + f + 40, doorX0 + f + 60, cy0 - 105, cy0 - 70, (winZ0 + winZ1) / 2 - 180, (winZ0 + winZ1) / 2 + 180));
     c.add(d);
     this.doorTravel = (doorX1 - doorX0) * 0.85;
+    // 명판·환기구
+    c.add(decal(nameplateTexture('VT-L250', 'CNC TURNING CENTER'), (doorX0 + doorX1) / 2, cy0 - 32, (winZ1 + cz1) / 2, 420, 130));
+    c.add(grille(doorX1 + 60, doorX1 + 300, cy0 - 31, floor + 120, winZ0 - 100, 9));
     // 작업등
     this.lamp = slab('light', A.x, A.x + 800, cy1 - 40, cy1 - 10, cz1 - 140, cz1 - 110);
     c.add(this.lamp);

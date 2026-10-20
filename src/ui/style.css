@@ -1109,6 +1109,222 @@ body {
   opacity: 0.55;
 }
 
+/* ───── 실사풍 조작반 (자체 디자인): 도장 판금 몸체 + 나사, 유리 덮인 화면, 입체 키캡, 조광 버튼 ───── */
+.ctl-display {
+  position: relative;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.08), rgba(0, 0, 0, 0.18)),
+    repeating-linear-gradient(90deg, #2e353c 0 2px, #2b3238 2px 4px);
+  border: 1px solid #12171b;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.45),
+    0 6px 16px rgba(0, 0, 0, 0.35);
+  padding: 14px 12px 12px;
+}
+
+/* 몸체 모서리 나사 */
+.ctl-display::before,
+.ctl-display::after,
+.op-panel::before,
+.op-panel::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d7dbde, #6b7277 60%, #3a4044);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+
+.ctl-display::before,
+.op-panel::before {
+  left: 6px;
+}
+
+.ctl-display::after,
+.op-panel::after {
+  right: 6px;
+}
+
+.ctl-screen {
+  position: relative;
+  border: 6px solid #0b0e11;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #4a535b,
+    inset 0 0 24px rgba(80, 200, 140, 0.1),
+    inset 0 0 2px rgba(0, 0, 0, 0.9);
+}
+
+/* 화면 유리 반사 */
+.ctl-screen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 2px;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(255, 255, 255, 0) 39%);
+}
+
+.mdi-key {
+  border: 1px solid #0d1013;
+  border-radius: 5px;
+  background: linear-gradient(#f1f3f4, #c7ccd0 70%, #b4babf);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.18),
+    0 3px 0 #0d1013,
+    0 4px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.04s, box-shadow 0.04s;
+}
+
+.mdi-key:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 1px 0 #0d1013,
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.ctl-softkey {
+  border-radius: 3px 3px 5px 5px;
+  background: linear-gradient(#26332c, #121a16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #050807;
+}
+
+/* 기계 조작반: 밝은 도장 판금 */
+.op-panel {
+  position: relative;
+  padding: 14px 10px 10px;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.5), rgba(0, 0, 0, 0.06)),
+    #d9dcd7;
+  border: 1px solid #9aa0a4;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.12),
+    0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+.op-group {
+  padding: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.op-group-title {
+  color: #3c4146;
+  letter-spacing: 0.02em;
+}
+
+.op-key {
+  border: 1px solid #5d646a;
+  border-radius: 6px;
+  background: linear-gradient(#fbfbfb, #dfe2e4 70%, #cfd3d6);
+  color: #23282d;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 3px 0 #6f767c,
+    0 4px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 0.04s, box-shadow 0.04s;
+}
+
+.op-key:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 0 #6f767c;
+}
+
+/* 켜진 버튼: 안쪽 램프가 켜진 것처럼 */
+.op-key.on {
+  background: linear-gradient(#fff6cf, #ffd86a 70%, #f2bd3c);
+  box-shadow:
+    inset 0 0 8px rgba(255, 200, 60, 0.9),
+    0 0 8px rgba(255, 196, 64, 0.6),
+    0 3px 0 #8a6a1f;
+}
+
+.op-start {
+  background: linear-gradient(#5fd28f, #1f8a4c 70%, #176c3b);
+  color: #fff;
+  border-color: #0f4d29;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 3px 0 #0f4d29,
+    0 4px 6px rgba(0, 0, 0, 0.3);
+}
+
+.op-start.on {
+  background: radial-gradient(circle at 50% 40%, #c9ffe0, #36e07f 55%, #1f8a4c);
+  box-shadow:
+    0 0 14px rgba(60, 230, 130, 0.85),
+    0 3px 0 #0f4d29;
+}
+
+.op-hold {
+  background: linear-gradient(#ffe08a, #d9a521 70%, #b8861a);
+  border-color: #7a5a10;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 3px 0 #7a5a10,
+    0 4px 6px rgba(0, 0, 0, 0.3);
+}
+
+.op-hold.on {
+  background: radial-gradient(circle at 50% 40%, #fff3c4, #ffc93a 55%, #d9a521);
+  box-shadow:
+    0 0 14px rgba(255, 200, 60, 0.85),
+    0 3px 0 #7a5a10;
+}
+
+/* 비상 정지: 노란 받침 위 버섯형 빨간 버튼 */
+.op-estop {
+  width: 78px;
+  height: 78px;
+  border: 7px solid #e8c440;
+  background:
+    radial-gradient(circle at 38% 30%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 30%),
+    radial-gradient(circle at 50% 50%, #ff4a4a, #b3121d 62%, #7d0a12);
+  box-shadow:
+    0 0 0 2px #9a7d1c,
+    0 6px 0 #5a070c,
+    0 8px 12px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+  transition: transform 0.05s, box-shadow 0.05s;
+}
+
+.op-estop.on {
+  transform: translateY(4px);
+  box-shadow:
+    0 0 0 2px #9a7d1c,
+    0 2px 0 #5a070c,
+    0 3px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* 핸들(MPG) 휠: 눈금 있는 원판 */
+.op-wheel-face {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background:
+    repeating-conic-gradient(#2b3136 0 2deg, #4a535a 2deg 9deg),
+    #3a4247;
+  box-shadow:
+    inset 0 0 0 10px #262b30,
+    inset 0 0 0 11px #7d868d,
+    0 4px 8px rgba(0, 0, 0, 0.35);
+  color: transparent;
+}
+
 @media (max-width: 1100px) {
   .controller-host {
     grid-template-columns: 1fr 1fr;
