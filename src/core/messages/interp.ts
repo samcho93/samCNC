@@ -26,6 +26,8 @@ export const InterpCode = {
   CycleInnerNotSupported: 'E-INT-020',
   CycleShapeEmpty: 'E-INT-021',
   CycleDepthMissing: 'E-INT-022',
+  ThreadGrooveInner: 'E-INT-023',
+  ThreadValueMissing: 'E-INT-024',
 } as const;
 
 export type InterpCodeValue = (typeof InterpCode)[keyof typeof InterpCode];
@@ -127,6 +129,16 @@ const INTERP_MESSAGES: Record<InterpCodeValue, MessageDef> = {
   [InterpCode.CycleShapeEmpty]: {
     severity: 'error',
     message: '{code} 형상(N{ns}~N{nf})에 이동이 없습니다.',
+  },
+  [InterpCode.ThreadGrooveInner]: {
+    severity: 'error',
+    message: '{code}: 시작점이 가공 위치보다 안쪽(내경 가공)입니다. 내경 나사·홈은 아직 지원하지 않습니다.',
+    hint: '외경 가공은 시작점 X 를 나사산·소재 지름보다 크게 하세요.',
+  },
+  [InterpCode.ThreadValueMissing]: {
+    severity: 'error',
+    message: '{code}: {what}이(가) 없어 실행하지 않습니다.',
+    hint: '{code} 블록의 값을 확인하세요.',
   },
   [InterpCode.CycleDepthMissing]: {
     severity: 'error',

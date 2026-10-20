@@ -36,7 +36,8 @@ export interface LatheSetup {
   travel: { min: Vec3; max: Vec3 };
 }
 
-export type LatheToolKind = 'turning' | 'drill';
+/** 외경 바이트 / 드릴 / 홈 바이트 / 나사 바이트 */
+export type LatheToolKind = 'turning' | 'drill' | 'grooving' | 'threading';
 
 /** 선반 공구 (교수자가 정한 실제 공구) */
 export interface LatheToolDef {
@@ -53,6 +54,10 @@ export interface LatheToolDef {
   diameter?: number;
   /** 드릴 선단각 [deg] (drill 만, 기본 118°) */
   pointAngleDeg?: number;
+  /** 홈 바이트 폭 [mm] (grooving 만). 기준점(가상 인선점)에서 몸통 쪽(+Z)으로 이 폭만큼 깎는다 */
+  width?: number;
+  /** 나사 바이트 날 각도 [deg] (threading 만, 기본 60°) */
+  threadAngleDeg?: number;
 }
 
 /** 봉재와 척 (작업 좌표계 G54 기준: 소재 끝면 Z0, 주축 중심선 X0) */

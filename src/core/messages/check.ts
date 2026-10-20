@@ -50,6 +50,9 @@ export const CheckCode = {
   CycleRoughDepthMissing: 'E-CHK-609',
   CycleShapeBlockMissing: 'E-CHK-610',
   CycleShapeFirstMotion: 'E-CHK-611',
+  CycleValueMissing: 'E-CHK-612',
+  ThreadWithCss: 'W-CHK-613',
+  ThreadHeightOdd: 'W-CHK-614',
 } as const;
 
 export type CheckCodeValue = (typeof CheckCode)[keyof typeof CheckCode];
@@ -99,6 +102,21 @@ const CHECK_MESSAGES: Record<CheckCodeValue, MessageDef> = {
     severity: 'error',
     message: '{code} {letter}{n}: 형상 블록 N{n} 이 프로그램에 없습니다.',
     hint: '{letter} 에 쓴 번호와 같은 N 번호를 형상 블록 앞에 붙이세요.',
+  },
+  [CheckCode.CycleValueMissing]: {
+    severity: 'error',
+    message: '{code}에 {what}이(가) 없습니다.',
+    hint: '{example}',
+  },
+  [CheckCode.ThreadWithCss]: {
+    severity: 'warning',
+    message: 'G96(주속 일정 제어) 상태에서 나사를 깎습니다. 지름에 따라 회전수가 바뀌면 나사가 망가질 수 있습니다.',
+    hint: '나사 가공 전에 G97 S800 처럼 회전수를 고정하세요.',
+  },
+  [CheckCode.ThreadHeightOdd]: {
+    severity: 'warning',
+    message: '나사산 높이 {height}mm 가 리드 {lead}mm 의 60° 미터 나사 기준(약 {expected}mm)과 많이 다릅니다.',
+    hint: '미터 나사의 나사산 높이(반경)는 약 0.6134 × 피치입니다. 단위(소수점 없이 0.001mm)도 확인하세요.',
   },
   [CheckCode.CycleShapeFirstMotion]: {
     severity: 'error',

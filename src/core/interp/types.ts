@@ -97,6 +97,8 @@ interface MotionBase {
   ctx: MotionContext;
   /** 고정 사이클 동작이면 그 G 코드 (81 등) */
   cycle?: number;
+  /** (선반) 주축과 동기된 나사 절삭 이동이면 리드 [mm/rev] */
+  thread?: { lead: number };
   comp?: CompInfo;
   /** 예상 시간 [s] (가감속 무시) */
   timeSec: number;

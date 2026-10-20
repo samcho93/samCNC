@@ -19,6 +19,8 @@ import { interpMessage, InterpCode, type InterpCodeValue, type MessageParams } f
 import type { Diagnostic, Vec3 } from '../types';
 import { latheGroup, LatheGroup, splitT } from './codes';
 import { roughTurnTypeI, type ContourSeg, type RoughError } from './cycles';
+import { targetOf } from './target';
+import { runG75, runG76 } from './threadRun';
 import { applyNoseComp } from './nose';
 
 export { TIP_VECTORS, tipVector } from './nose';
@@ -50,6 +52,10 @@ export interface LatheState {
   nose: { side: 'left' | 'right' | undefined; pending: 'start' | 'cancel' | undefined };
   /** G71 두 줄 형식 첫 블록 값: 절입량 Δd (반경), 후퇴량 e */
   rough: { depth: number | undefined; retract: number };
+  /** G76 두 줄 형식 첫 블록 값: 정삭 횟수 m, 모따기 r (리드의 0.1 배 단위), 날 각도 a, 최소 절입량, 정삭 여유 */
+  thread: { finish: number; chamferTenths: number; angleDeg: number; minCut: number; allowance: number };
+  /** G75 두 줄 형식 첫 블록 값: 후퇴량 e */
+  groove: { retract: number };
   /** 프로그램 좌표 (공구 끝, x 반경) */
   programmed: Vec3;
   /** 기계 좌표 (터렛 기준점, x 반경) */
@@ -87,6 +93,8 @@ export function initialLatheState(setup: LatheSetup): LatheState {
     toolOffset: vec(0, 0, 0),
     nose: { side: undefined, pending: undefined },
     rough: { depth: undefined, retract: DEFAULT_ROUGH_RETRACT_MM },
+    thread: { ...DEFAULT_THREAD },
+    groove: { retract: DEFAULT_ROUGH_RETRACT_MM },
     programmed: vec(0, 0, 0),
     machine: copy(setup.startMachinePosition),
   };
@@ -101,6 +109,8 @@ export function cloneLatheState(s: LatheState): LatheState {
     toolOffset: copy(s.toolOffset),
     nose: { ...s.nose },
     rough: { ...s.rough },
+    thread: { ...s.thread },
+    groove: { ...s.groove },
     programmed: copy(s.programmed),
     machine: copy(s.machine),
   };
@@ -130,7 +140,7 @@ export function spindleRpmAt(s: LatheState, diameter: number): number {
   return Math.min((MM_PER_M * s.surfaceSpeed) / (PI * d), s.maxRpm);
 }
 
-class LatheEmitter {
+export class LatheEmitter {
   readonly timeline: TimelineItem[] = [];
   readonly diagnostics: Diagnostic[] = [];
   source: SourceRef = { blockIndex: -1, line: 0 };
@@ -168,21 +178,26 @@ class LatheEmitter {
     return { feed: s.feed * rpm, rpm };
   }
 
-  line(kind: 'rapid' | 'linear', target: Vec3, comp?: CompInfo): void {
+  /**
+   * 직선 이동. lead 를 주면 주축과 동기된 나사 절삭: 이송 = 리드 × 회전수 (G98/G99 와 무관).
+   */
+  line(kind: 'rapid' | 'linear', target: Vec3, comp?: CompInfo, lead?: number): void {
     const s = this.s;
     const end = toMachineL(s, this.setup, target);
     const f = this.feedFor(target);
+    const feed = kind === 'rapid' ? this.setup.rapidRateMmPerMin : lead !== undefined ? lead * f.rpm : f.feed;
     const item: RapidMove | LinearMove = {
       kind,
       source: this.source,
       start: copy(s.machine),
       end,
       programEnd: copy(target),
-      feed: kind === 'rapid' ? this.setup.rapidRateMmPerMin : f.feed,
+      feed,
       ctx: this.ctx(f.rpm),
       timeSec: 0,
     };
     if (comp) item.comp = comp;
+    if (lead !== undefined) item.thread = { lead };
     this.timeline.push(item);
     s.machine = end;
     s.programmed = copy(target);
@@ -246,6 +261,11 @@ export function interpretLathe(
 const PROGRAM_NUMBER_DIVISOR = 10000;
 /** G71 한 줄 형식(또는 첫 블록이 없을 때)의 후퇴량 e [mm]. 실제 기계는 파라미터로 정한다 */
 export const DEFAULT_ROUGH_RETRACT_MM = 0.5;
+/**
+ * G76 값을 첫 블록 없이(한 줄 형식) 쓸 때의 기본값 (실제 기계는 파라미터로 정한다):
+ * 정삭 1회, 모따기 없음, 날 각도 60°, 최소 절입량 0.05mm, 정삭 여유 0
+ */
+export const DEFAULT_THREAD = { finish: 1, chamferTenths: 0, angleDeg: 60, minCut: 0.05, allowance: 0 } as const;
 const MS_PER_SECOND = 1000;
 
 /** 복합 반복 사이클이 형상 블록을 찾고 실행하는 데 필요한 것 */
@@ -325,6 +345,8 @@ function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v
     if (!cyc.allowCycles) return { kind: 'next' };
     return v.hasG(71) ? runG71(s, setup, em, v, cyc) : runG70(s, setup, em, v, cyc);
   }
+  if (v.hasG(76)) return runG76(s, em, v);
+  if (v.hasG(75)) return runG75(s, em, v);
 
   executeMotion(s, setup, em, v);
 
@@ -365,20 +387,6 @@ function toolOffsetVec(setup: LatheSetup, n: number, em: LatheEmitter): Vec3 {
     return vec(0, 0, 0);
   }
   return vec((o.x + o.wearX) / 2, 0, o.z + o.wearZ);
-}
-
-/** 블록의 X/U/Z/W 로 목표점 (x 반경) */
-function targetOf(s: LatheState, v: BlockView): Vec3 {
-  const t = copy(s.programmed);
-  const x = v.get('X');
-  const u = v.get('U');
-  const z = v.get('Z');
-  const w = v.get('W');
-  if (x) t.x = lengthToMm(x, s.units) / 2;
-  else if (u) t.x += lengthToMm(u, s.units) / 2;
-  if (z) t.z = lengthToMm(z, s.units);
-  else if (w) t.z += lengthToMm(w, s.units);
-  return t;
 }
 
 const hasAxis = (v: BlockView): boolean => ['X', 'U', 'Z', 'W'].some((l) => v.get(l) !== undefined);

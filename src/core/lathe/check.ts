@@ -38,6 +38,8 @@ interface LState {
   toolWarned: boolean;
   /** G71 두 줄 형식 첫 블록으로 절입량이 정해졌는지 */
   roughDepthSet: boolean;
+  /** G96 주속 일정 제어 중인지 */
+  css: boolean;
 }
 
 const initial = (): LState => ({
@@ -53,6 +55,7 @@ const initial = (): LState => ({
   spindleWarned: false,
   toolWarned: false,
   roughDepthSet: false,
+  css: false,
 });
 
 const unknown = (): LState => ({ ...initial(), motion: undefined, feed: 'unknown', spindle: 'unknown', maxRpmSet: true, toolSelected: undefined });
@@ -149,10 +152,13 @@ function codesRule(v: BlockView, report: Report): void {
 
 function decimalRule(v: BlockView, s: LState, report: Report): void {
   const dwell = v.hasG(4);
+  // G75/G76 한 줄 형식의 I·K 는 소수점 없이(0.001mm 단위) 쓰는 값이다
+  const threadOrGroove = v.hasG(75) || v.hasG(76);
   const units = v.hasG(20) ? 'inch' : v.hasG(21) ? 'mm' : s.units;
   for (const w of v.block.words) {
     if (!LATHE_LENGTH_ADDRESSES.has(w.letter) || w.hasDecimalPoint || w.value === 0) continue;
     if (dwell && (w.letter === 'U' || w.letter === 'X')) continue;
+    if (threadOrGroove && (w.letter === 'I' || w.letter === 'K')) continue;
     const label = units === 'inch' ? 'inch' : 'mm';
     report(CheckCode.MissingDecimalPoint, w.column, {
       letter: w.letter,
@@ -169,10 +175,13 @@ function applyModal(s: LState, v: BlockView, report: Report): void {
     const group = latheGroup(g);
     if (group === LatheGroup.Motion) s.motion = g;
     else if (group === LatheGroup.Units) s.units = g === 20 ? 'inch' : 'mm';
-    else if (group === LatheGroup.WorkCoord) {
+    else if (group === LatheGroup.SurfaceSpeed) {
+      s.css = g === 96;
+      if (g === 96 && !s.maxRpmSet) report(CheckCode.LatheCssWithoutLimit, w.column);
+    } else if (group === LatheGroup.WorkCoord) {
       s.r = undefined;
       s.z = undefined;
-    } else if (g === 96 && !s.maxRpmSet) report(CheckCode.LatheCssWithoutLimit, w.column);
+    }
   }
   if (v.hasG(50) && v.get('S')) s.maxRpmSet = true;
   for (const w of v.mWords) {
@@ -291,10 +300,52 @@ function advance(v: BlockView, prev: LState, s: LState): void {
   s.z = end.z;
 }
 
-/** G71 / G70 블록 구조 검사 (두 줄·한 줄 형식) */
+/** 미터 나사(60°) 나사산 높이(반경) ≈ 0.6134 × 피치 */
+const METRIC_THREAD_HEIGHT_RATIO = 0.6134;
+/** 이 비율 이상 다르면 경고 */
+const THREAD_HEIGHT_TOLERANCE = 0.25;
+
+/** G76 / G75 블록 검사 */
+function threadGrooveRule(v: BlockView, s: LState, g: Word, report: Report): void {
+  const code = formatCode('G', g.value);
+  const hasEnd = ['X', 'U', 'Z', 'W'].some((l) => v.get(l) !== undefined);
+  if (!hasEnd) return; // 두 줄 형식 첫 블록
+  const need = (ok: boolean, what: string, example: string): void => {
+    if (!ok) report(CheckCode.CycleValueMissing, g.column, { code, what, example });
+  };
+  need(v.get('X') !== undefined || v.get('U') !== undefined, '끝점 X(U)', `예: ${code} X27.96 Z-20. ...`);
+  if (g.value === 75) return;
+
+  const oneLine = v.get('K') !== undefined || v.get('D') !== undefined;
+  need(v.get('Z') !== undefined || v.get('W') !== undefined, '나사 끝 Z(W)', '예: G76 X27.96 Z-20. P920 Q350 F1.5');
+  const f = v.get('F');
+  need(f !== undefined, '리드 F', '예: F1.5 (피치 1.5 의 1줄 나사)');
+  const k = oneLine ? v.get('K') : v.get('P');
+  need(k !== undefined, oneLine ? '나사산 높이 K' : '나사산 높이 P', oneLine ? '예: K920 (0.92mm)' : '예: P920 (0.92mm, 소수점 없이)');
+  need((oneLine ? v.get('D') : v.get('Q')) !== undefined, oneLine ? '첫 절입량 D' : '첫 절입량 Q', oneLine ? '예: D350' : '예: Q350 (0.35mm)');
+  if (s.css) report(CheckCode.ThreadWithCss, g.column);
+
+  // 60° 미터 나사의 높이 확인 (한 줄 형식은 A 로 각도를 줄 수 있다)
+  const angle = oneLine ? (v.get('A')?.value ?? 60) : 60;
+  if (k && f && angle === 60) {
+    const height = lengthToMm(k, s.units);
+    const lead = f.value;
+    const expected = METRIC_THREAD_HEIGHT_RATIO * lead;
+    if (expected > 0 && Math.abs(height - expected) > THREAD_HEIGHT_TOLERANCE * expected) {
+      report(CheckCode.ThreadHeightOdd, k.column, {
+        height: height.toFixed(DISPLAY_DIGITS),
+        lead: lead.toString(),
+        expected: expected.toFixed(DISPLAY_DIGITS),
+      });
+    }
+  }
+}
+
+/** G71 / G70 블록 구조 검사 (두 줄·한 줄 형식), G76 / G75 는 threadGrooveRule */
 function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>, report: Report): void {
   const g = v.gWords.find((w) => LATHE_CYCLE_G.has(w.value));
   if (!g) return;
+  if (g.value === 75 || g.value === 76) return threadGrooveRule(v, s, g, report);
   const code = formatCode('G', g.value);
   const p = v.get('P');
   const q = v.get('Q');

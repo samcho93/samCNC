@@ -132,3 +132,30 @@ describe('선반 문법 검사: G71 / G70', () => {
     expect(codes(two('G71 U2 R0.5\nG71 P10 Q50 U0.4 W0.1 F0.25'))).toEqual([CheckCode.MissingDecimalPoint]);
   });
 });
+
+describe('선반 문법 검사: G76 / G75', () => {
+  const T = 'G21 G18 G40 G99\nT0909\nG97 S800 M03\nG00 X32. Z5.\n';
+  const end = '\nG00 X100. Z100.\nM30';
+
+  it('두 줄·한 줄 형식 나사, 홈 가공은 진단이 없다 (P·Q·K·D 는 소수점 없이)', () => {
+    expect(codes(`${T}G76 P020060 Q50 R0.05\nG76 X27.96 Z-20. P920 Q350 F1.5${end}`)).toEqual([]);
+    expect(codes(`${T}G76 X27.96 Z-20. K920 D350 F1.5 A60${end}`)).toEqual([]);
+    expect(codes(`${T}G00 X32. Z-23.\nG75 R0.5\nG75 X26. Z-25. P1000 Q2000 F0.05${end}`)).toEqual([]);
+    expect(codes(`${T}G00 X32. Z-23.\nG75 X26. Z-25. I1000 K2000 F0.05${end}`)).toEqual([]);
+  });
+
+  it(`${CheckCode.CycleValueMissing}: 리드 F, 나사산 높이 P 없음`, () => {
+    expect(codes(`${T}G76 X27.96 Z-20. Q350${end}`)).toEqual([CheckCode.CycleValueMissing, CheckCode.CycleValueMissing]);
+  });
+
+  it(`${CheckCode.ThreadWithCss}: G96 상태에서 나사`, () => {
+    const src = 'G21 G18 G99\nG50 S2000\nT0909\nG96 S120 M03\nG00 X32. Z5.\nG76 X27.96 Z-20. P920 Q350 F1.5' + end;
+    expect(codes(src)).toEqual([CheckCode.ThreadWithCss]);
+  });
+
+  it(`${CheckCode.ThreadHeightOdd}: 피치 1.5 에 나사산 높이 1.5 (0.92 가 맞음)`, () => {
+    const d = checkLatheProgram(`${T}G76 X27.96 Z-20. P1500 Q350 F1.5${end}`).diagnostics;
+    expect(d.map((x) => x.code)).toEqual([CheckCode.ThreadHeightOdd]);
+    expect(d[0]?.message).toContain('0.920');
+  });
+});
