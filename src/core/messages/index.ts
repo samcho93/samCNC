@@ -7,3 +7,4 @@
 export * from './common';
 export * from './syntax';
 export * from './check';
+export * from './interp';

@@ -5,7 +5,13 @@
  * 최소 입력 단위(0.001mm / 0.0001inch)의 배수로 해석한다. 예: G21 에서 X100 → 0.1mm
  */
 
-import { LEAST_INPUT_INCREMENT_INCH, LEAST_INPUT_INCREMENT_MM, MM_PER_INCH } from '../constants';
+import {
+  ANGLE_INPUT_INCREMENT_DEG,
+  LEAST_INPUT_INCREMENT_INCH,
+  LEAST_INPUT_INCREMENT_MM,
+  MM_PER_INCH,
+  SCALE_INPUT_INCREMENT,
+} from '../constants';
 import type { Word } from './ast';
 
 export type Units = 'mm' | 'inch';
@@ -26,4 +32,19 @@ export function lengthInProgramUnits(word: Word, units: Units): number {
 export function lengthToMm(word: Word, units: Units): number {
   const v = lengthInProgramUnits(word, units);
   return units === 'inch' ? v * MM_PER_INCH : v;
+}
+
+/** 각도 값 [deg]. 소수점이 없으면 0.001° 단위 */
+export function angleDeg(word: Word): number {
+  return word.hasDecimalPoint ? word.value : word.value * ANGLE_INPUT_INCREMENT_DEG;
+}
+
+/** 스케일링 배율. 소수점이 없으면 0.001 단위 (P1500 = 1.5배) */
+export function scaleFactor(word: Word): number {
+  return word.hasDecimalPoint ? word.value : word.value * SCALE_INPUT_INCREMENT;
+}
+
+/** 이송속도 F → mm/min (G20 이면 inch/min 을 변환) */
+export function feedToMmPerMin(word: Word, units: Units): number {
+  return units === 'inch' ? word.value * MM_PER_INCH : word.value;
 }

@@ -17,3 +17,15 @@ export interface Diagnostic {
   /** 고치는 방법 힌트 */
   hint?: string;
 }
+
+/** 원호/보정 평면: G17=XY, G18=ZX, G19=YZ (축 순서는 오른손 좌표계 기준 첫째·둘째 축) */
+export type Plane = 'XY' | 'ZX' | 'YZ';
+
+export type Axis = 'X' | 'Y' | 'Z';
+
+/** 3차원 점/벡터 [mm] */
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}

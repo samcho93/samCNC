@@ -6,12 +6,12 @@
  * 그 값에 의존하는 검사는 건너뛴다. (오탐보다 미탐이 낫다)
  */
 
-import type { Block, Word } from '../gcode/ast';
-import { getModalGroup, ModalGroup } from '../gcode/codes';
+import { CYCLE_CODES, getModalGroup, ModalGroup } from '../gcode/codes';
+import type { BlockView } from '../gcode/view';
 import { lengthToMm, type Units } from '../gcode/units';
+import type { Axis, Plane } from '../types';
 
-export type Plane = 'XY' | 'ZX' | 'YZ';
-export type Axis = 'X' | 'Y' | 'Z';
+export type { Axis, Plane } from '../types';
 export const AXES: readonly Axis[] = ['X', 'Y', 'Z'];
 
 export type Tri = 'set' | 'unset' | 'unknown';
@@ -76,31 +76,8 @@ export function cloneState(s: CheckState): CheckState {
   return { ...s, position: { ...s.position }, cycle: s.cycle ? { ...s.cycle } : undefined };
 }
 
-/** 블록을 읽기 쉽게 정리한 보기 */
-export interface BlockView {
-  block: Block;
-  gWords: Word[];
-  mWords: Word[];
-  /** G, M 이외 주소의 첫 워드 (파서가 중복을 걸러 주므로 하나뿐) */
-  get(letter: string): Word | undefined;
-  hasG(code: number): boolean;
-  hasM(code: number): boolean;
-}
-
-export function viewBlock(block: Block): BlockView {
-  const gWords = block.words.filter((w) => w.letter === 'G');
-  const mWords = block.words.filter((w) => w.letter === 'M');
-  return {
-    block,
-    gWords,
-    mWords,
-    get: (letter) => block.words.find((w) => w.letter === letter),
-    hasG: (code) => gWords.some((w) => w.value === code),
-    hasM: (code) => mWords.some((w) => w.value === code),
-  };
-}
-
-export const CYCLE_CODES: ReadonlySet<number> = new Set([73, 81, 82, 83, 84, 85]);
+export { CYCLE_CODES } from '../gcode/codes';
+export { viewBlock, type BlockView } from '../gcode/view';
 
 /** 이 블록의 모달 코드(G/M/F)를 적용한 다음 상태. 위치는 바꾸지 않는다 (advancePosition 담당). */
 export function applyModal(prev: CheckState, view: BlockView): CheckState {

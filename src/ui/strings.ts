@@ -6,4 +6,6 @@ export const STRINGS = {
     '이 도구는 교육용이며, 실제 기계에 그대로 사용할 NC 프로그램의 최종 검증 도구가 아닙니다.',
   parseSummary: (blocks: number, errors: number, warnings: number): string =>
     `블록 ${blocks}개 · 오류 ${errors}개 · 경고 ${warnings}개`,
+  interpSummary: (moves: number, seconds: number): string =>
+    `이동 ${moves}개 · 예상 시간 ${seconds.toFixed(1)}초 (가감속 미포함)`,
 } as const;

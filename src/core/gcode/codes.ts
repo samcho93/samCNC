@@ -67,6 +67,9 @@ const G_GROUPS: ReadonlyArray<readonly [number, ModalGroupValue]> = [
   [99, ModalGroup.ReturnLevel],
 ];
 
+/** 고정 사이클 G 코드 (G80 제외) */
+export const CYCLE_CODES: ReadonlySet<number> = new Set([73, 81, 82, 83, 84, 85]);
+
 /** 1단계에서 지원하는 M 코드 */
 export const SUPPORTED_M_CODES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5, 6, 8, 9, 30, 98, 99]);
 

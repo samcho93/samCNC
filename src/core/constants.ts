@@ -21,3 +21,18 @@ export const LEAST_INPUT_INCREMENT_INCH = 0.0001;
 
 /** 원호 시작/끝 반경 차이 허용값 [mm] (실제 컨트롤러에서는 파라미터로 바뀌는 값) */
 export const ARC_RADIUS_TOLERANCE_MM = 0.02;
+
+/** 각도 최소 입력 단위 [deg] (G68 R, 극좌표 각도의 소수점 없는 값) */
+export const ANGLE_INPUT_INCREMENT_DEG = 0.001;
+
+/** 스케일링 배율 최소 입력 단위 (G51 P/I/J/K 의 소수점 없는 값. P1000 = 1배) */
+export const SCALE_INPUT_INCREMENT = 0.001;
+
+/** 서브프로그램 최대 호출 깊이 (Fanuc 0i 계열 호환) */
+export const MAX_SUBPROGRAM_NESTING = 4;
+
+/** 무한 반복 방지: 실행할 수 있는 최대 블록 수 */
+export const MAX_EXECUTED_BLOCKS = 100000;
+
+/** 펙 드릴링 1구멍당 최대 절입 횟수 (무한 반복 방지) */
+export const MAX_PECK_STEPS = 10000;

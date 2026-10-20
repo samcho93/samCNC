@@ -67,6 +67,11 @@ describe('소수점 (2xx)', () => {
     expect(d[0]?.message).toContain('0.0100inch');
   });
 
+  it('G68 R 과 극좌표 Y 는 각도(deg)로 설명한다', () => {
+    expect(checkProgram(prog('G68 X0. Y0. R90\nG69')).diagnostics[0]?.message).toContain('0.090deg');
+    expect(checkProgram(prog('G16 G00 X10. Y45\nG15')).diagnostics[0]?.message).toContain('0.045deg');
+  });
+
   it('0, F, S, P, G04 X 는 소수점 경고를 하지 않는다', () => {
     expect(codesIn('G00 X0 Y0\nG01 X1. F200 S800\nG04 X1\nG04 P500')).toEqual([]);
   });

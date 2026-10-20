@@ -1,7 +1,8 @@
 import { checkProgram } from './core/check';
+import { interpret, isMotion } from './core/interp';
 import { STRINGS } from './ui/strings';
 
-// 1단계 초기 화면: 파서/문법 검사 결과만 확인하는 임시 화면. 에디터/뷰어는 이후 단계에서 교체한다.
+// 1단계 초기 화면: 파서/문법 검사/인터프리터 결과만 확인하는 임시 화면. 에디터/뷰어는 이후 단계에서 교체한다.
 const SAMPLE = `%
 O0001 (SAMPLE)
 N10 G21 G90 G17 G40 G80
@@ -25,5 +26,9 @@ if (app) {
   const summary = document.createElement('p');
   summary.textContent = STRINGS.parseSummary(result.parse.blocks.length, errors, warnings);
 
-  app.append(h1, sub, notice, summary);
+  const run = interpret(result.parse);
+  const interp = document.createElement('p');
+  interp.textContent = STRINGS.interpSummary(run.timeline.filter(isMotion).length, run.totalTimeSec);
+
+  app.append(h1, sub, notice, summary, interp);
 }
