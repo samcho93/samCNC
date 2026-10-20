@@ -12,6 +12,10 @@ export const ControllerCode = {
   AlarmActive: 'W-CTL-007',
   MdiEmpty: 'W-CTL-008',
   ProgramStop: 'W-CTL-009',
+  DoorOpen: 'W-CTL-010',
+  DoorOpenedHold: 'W-CTL-011',
+  ChuckUnclamped: 'W-CTL-012',
+  ChuckWhileSpinning: 'W-CTL-013',
 } as const;
 
 export type ControllerCodeValue = (typeof ControllerCode)[keyof typeof ControllerCode];
@@ -55,6 +59,26 @@ const CONTROLLER_MESSAGES: Record<ControllerCodeValue, MessageDef> = {
     severity: 'warning',
     message: 'MDI 로 실행할 블록이 없습니다.',
     hint: '예: G91 G00 Z10. 처럼 블록을 입력하고 사이클 스타트를 누르세요.',
+  },
+  [ControllerCode.DoorOpen]: {
+    severity: 'warning',
+    message: '문이 열려 있어 {action}을(를) 할 수 없습니다.',
+    hint: '문을 닫은 뒤 다시 하세요 (도어 인터록).',
+  },
+  [ControllerCode.DoorOpenedHold]: {
+    severity: 'warning',
+    message: '운전 중에 문을 열어 일시 정지했습니다.',
+    hint: '문을 닫고 사이클 스타트를 누르면 계속합니다.',
+  },
+  [ControllerCode.ChuckUnclamped]: {
+    severity: 'warning',
+    message: '척이 풀려 있어 {action}을(를) 할 수 없습니다.',
+    hint: '척 클램프 버튼으로 소재를 물린 뒤 다시 하세요.',
+  },
+  [ControllerCode.ChuckWhileSpinning]: {
+    severity: 'warning',
+    message: '주축이 도는 중에는 척을 풀 수 없습니다.',
+    hint: '주축을 정지한 뒤 하세요.',
   },
   [ControllerCode.ProgramStop]: {
     severity: 'warning',

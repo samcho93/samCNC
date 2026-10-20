@@ -17,6 +17,7 @@ import type { Vec3 } from '../types';
 import { CncController } from './cnc';
 import type { ControllerKernel } from './kernel';
 import { MANUAL_SOURCE } from './manual';
+import { ControllerCode, type ControllerCodeValue, type MessageParams } from '../messages';
 import { MANUAL_SPINDLE_RPM, type MotionSink } from './types';
 
 const SECONDS_PER_MINUTE = 60;
@@ -31,6 +32,8 @@ export interface LatheControllerOptions {
   powerOnPosition: Vec3;
   /** 전원 투입 때 터렛이 가리키는 공구 번호 (보정 번호는 0) */
   powerOnTool?: number;
+  /** 터렛에 달린 공구 번호 (수동 터렛 회전 순서) */
+  stations?: readonly number[];
   sink: MotionSink;
 }
 
@@ -112,11 +115,44 @@ function latheMove(s: LatheState, setup: LatheSetup, kind: 'rapid' | 'linear', s
 
 export class LatheController extends CncController<LatheState> {
   readonly setup: LatheSetup;
+  /** 척이 소재를 물고 있는지 (풀려 있으면 운전·주축 회전 금지) */
+  chuckClamped = true;
+  private readonly stations: readonly number[];
 
   constructor(opts: LatheControllerOptions) {
     super({ kernel: latheKernel(opts.setup), powerOnPosition: opts.powerOnPosition, sink: opts.sink });
     this.setup = opts.setup;
+    this.stations = [...(opts.stations ?? [])].sort((a, b) => a - b);
     if (opts.powerOnTool !== undefined) this.state.tool = opts.powerOnTool;
+  }
+
+  /** 척 클램프·언클램프 (주축이 돌면 풀 수 없다) */
+  toggleChuck(): void {
+    if (this.chuckClamped && (this.state.spindleDir !== 'off' || this.isRunning)) return this.say(ControllerCode.ChuckWhileSpinning);
+    this.chuckClamped = !this.chuckClamped;
+    this.changed();
+  }
+
+  /**
+   * 수동 터렛 회전 (JOG·HANDLE): 다음 스테이션 공구로. 공구 보정은 적용하지 않는다 (T0300 처럼 보정 번호 0).
+   */
+  indexTurret(): void {
+    if (this.mode !== 'jog' && this.mode !== 'handle') {
+      return this.say(ControllerCode.WrongMode, { action: '수동 터렛 회전', modes: 'JOG·HANDLE' });
+    }
+    if (this.isRunning || this.stations.length === 0) return;
+    const s = this.state;
+    const next = this.stations.find((n) => n > s.tool) ?? this.stations[0] ?? s.tool;
+    s.tool = next;
+    s.offsetNo = 0;
+    s.toolOffset = { x: 0, y: 0, z: 0 };
+    this.kernel.sync(s);
+    this.changed();
+  }
+
+  protected override interlock(action: string): { code: ControllerCodeValue; params: MessageParams } | undefined {
+    if (!this.chuckClamped) return { code: ControllerCode.ChuckUnclamped, params: { action } };
+    return super.interlock(action);
   }
 
   /** 공구 보정 표 값 입력 (X·마모 X 는 직경값, 가상 인선 번호는 0~9 정수) */

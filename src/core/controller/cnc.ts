@@ -77,6 +77,10 @@ export class CncController<S extends KernelState> {
   /** 원점 복귀한 축 (조작반에 없는 축은 처음부터 true) */
   homed: Record<AxisKey, boolean>;
   estop = false;
+  /** 앞문 (열려 있으면 사이클 스타트·주축 회전을 막는다: 도어 인터록) */
+  doorOpen = false;
+  /** 작업등 (표시만) */
+  workLight = true;
   /** 운전을 막는 알람 (리셋으로 해제) */
   alarm: ControllerAlarm | undefined;
   /** 운전을 막지 않는 안내 (M00 정지 이유, 잘못된 조작 등) */
@@ -153,6 +157,8 @@ export class CncController<S extends KernelState> {
   cycleStart(): void {
     if (this.estop) return this.say(ControllerCode.EmergencyStop);
     if (this.alarm) return this.say(ControllerCode.AlarmActive);
+    const blocked = this.interlock('사이클 스타트');
+    if (blocked) return this.say(blocked.code, blocked.params);
     if (this.job && this.run === 'hold') {
       this.run = 'running';
       this.notice = undefined;
@@ -267,8 +273,37 @@ export class CncController<S extends KernelState> {
     if (this.mode !== 'jog' && this.mode !== 'handle') {
       return this.say(ControllerCode.WrongMode, { action: '수동 주축 회전', modes: 'JOG·HANDLE' });
     }
+    const blocked = dir === 'off' ? undefined : this.interlock('주축 회전');
+    if (blocked) return this.say(blocked.code, blocked.params);
     this.kernel.setManualSpindle(this.state, dir);
     this.changed();
+  }
+
+  /** 앞문 열기·닫기. 운전 중에 열면 일시 정지 (주축은 표시상 그대로) */
+  setDoor(open: boolean): void {
+    this.doorOpen = open;
+    if (open && this.run === 'running') {
+      this.run = 'hold';
+      this.notice = this.alarmOf(ControllerCode.DoorOpenedHold);
+    }
+    this.changed();
+  }
+
+  /** 수동 절삭유 켜기·끄기 (프로그램의 M08/M09 와 같은 상태) */
+  toggleCoolant(): void {
+    this.state.coolant = !this.state.coolant;
+    this.changed();
+  }
+
+  toggleWorkLight(): void {
+    this.workLight = !this.workLight;
+    this.changed();
+  }
+
+  /** 운전·주축 회전을 막는 조건 (도어 인터록 등). 기계별로 더한다 */
+  protected interlock(action: string): { code: ControllerCodeValue; params: MessageParams } | undefined {
+    if (this.doorOpen) return { code: ControllerCode.DoorOpen, params: { action } };
+    return undefined;
   }
 
   // ───────────── 시간 진행 ─────────────
@@ -520,14 +555,14 @@ export class CncController<S extends KernelState> {
     this.changed();
   }
 
-  private alarmOf(code: ControllerCodeValue, params: MessageParams = {}): ControllerAlarm {
+  protected alarmOf(code: ControllerCodeValue, params: MessageParams = {}): ControllerAlarm {
     const def = controllerMessage(code, params);
     const a: ControllerAlarm = { code, message: def.message };
     if (def.hint !== undefined) a.hint = def.hint;
     return a;
   }
 
-  private say(code: ControllerCodeValue, params: MessageParams = {}): void {
+  protected say(code: ControllerCodeValue, params: MessageParams = {}): void {
     this.notice = this.alarmOf(code, params);
     this.changed();
   }

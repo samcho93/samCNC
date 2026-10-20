@@ -36,6 +36,9 @@ export class LatheMachine implements MachineModel {
   private readonly slide = new THREE.Group();
   private readonly cover = new THREE.Group();
   private readonly tower: SignalTower;
+  private readonly door = new THREE.Group();
+  private readonly doorTravel: number;
+  private readonly lamp: THREE.Mesh;
 
   constructor(opts: LatheMachineOptions) {
     const ax = opts.axisX;
@@ -109,14 +112,18 @@ export class LatheMachine implements MachineModel {
     c.add(slab('cover', doorX1, cx1, cy0 - 30, cy0, winZ0, winZ1));
     // 미닫이 문: 테두리 + 유리
     const f = 80;
-    c.add(slab('coverDark', doorX0, doorX1, cy0 - 70, cy0 - 40, winZ0, winZ0 + f));
-    c.add(slab('coverDark', doorX0, doorX1, cy0 - 70, cy0 - 40, winZ1 - f, winZ1));
-    c.add(slab('coverDark', doorX0, doorX0 + f, cy0 - 70, cy0 - 40, winZ0, winZ1));
-    c.add(slab('coverDark', doorX1 - f, doorX1, cy0 - 70, cy0 - 40, winZ0, winZ1));
-    c.add(slab('glass', doorX0 + f, doorX1 - f, cy0 - 58, cy0 - 52, winZ0 + f, winZ1 - f));
-    c.add(slab('steel', doorX1 - f - 60, doorX1 - f - 40, cy0 - 105, cy0 - 70, (winZ0 + winZ1) / 2 - 180, (winZ0 + winZ1) / 2 + 180));
+    const d = this.door;
+    d.add(slab('coverDark', doorX0, doorX1, cy0 - 70, cy0 - 40, winZ0, winZ0 + f));
+    d.add(slab('coverDark', doorX0, doorX1, cy0 - 70, cy0 - 40, winZ1 - f, winZ1));
+    d.add(slab('coverDark', doorX0, doorX0 + f, cy0 - 70, cy0 - 40, winZ0, winZ1));
+    d.add(slab('coverDark', doorX1 - f, doorX1, cy0 - 70, cy0 - 40, winZ0, winZ1));
+    d.add(slab('glass', doorX0 + f, doorX1 - f, cy0 - 58, cy0 - 52, winZ0 + f, winZ1 - f));
+    d.add(slab('steel', doorX0 + f + 40, doorX0 + f + 60, cy0 - 105, cy0 - 70, (winZ0 + winZ1) / 2 - 180, (winZ0 + winZ1) / 2 + 180));
+    c.add(d);
+    this.doorTravel = (doorX1 - doorX0) * 0.85;
     // 작업등
-    c.add(slab('light', A.x, A.x + 800, cy1 - 40, cy1 - 10, cz1 - 140, cz1 - 110));
+    this.lamp = slab('light', A.x, A.x + 800, cy1 - 40, cy1 - 10, cz1 - 140, cz1 - 110);
+    c.add(this.lamp);
     // 칩 컨베이어 (오른쪽 밖으로)
     c.add(slab('coverDark', cx1 + 30, cx1 + 520, cy0 + 300, cy0 + 620, floor, floor + 420));
     const lift = slab('coverDark', 0, 620, -160, 160, -60, 60);
@@ -147,6 +154,15 @@ export class LatheMachine implements MachineModel {
 
   setRunState(state: MachineRunState): void {
     this.tower.setState(state);
+  }
+
+  /** 미닫이 문: 열면 오른쪽으로 */
+  setDoor(open: boolean): void {
+    this.door.position.x = open ? this.doorTravel : 0;
+  }
+
+  setWorkLight(on: boolean): void {
+    (this.lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? 0.9 : 0;
   }
 
   dispose(): void {

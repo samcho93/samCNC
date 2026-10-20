@@ -14,6 +14,8 @@ export interface KernelState {
   machine: Vec3;
   programmed: Vec3;
   tool: number;
+  coolant: boolean;
+  spindleDir: 'cw' | 'ccw' | 'off';
 }
 
 export interface LiveState {

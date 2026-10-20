@@ -1,113 +1,121 @@
 /**
- * 컨트롤러 표시 화면 (자체 디자인): 위치 / 프로그램 / 작업 좌표계 / 공구 보정 / 공구 목록 탭.
+ * 컨트롤러 표시·MDI 장치 (Fanuc 0i 계열 조작 방식, 화면 디자인은 자체):
+ * 상태 줄 → 기능 화면 → 소프트 키 → 키 입력 버퍼 줄 → 기능 키(POS·PROG·OFS/SET·SYSTEM·MESSAGE) → MDI 키패드.
  */
 
-import type { AxisKey } from '../../core/controller/types';
-import type { Vec3 } from '../../core/types';
-import { button, formatCoord, h, setText, text } from '../dom';
+import { button, h, setText, text } from '../dom';
 import { CTRL } from '../strings';
-import type { AnyController, OffsetPages } from './spec';
+import { FUNCTION_KEYS, Keypad, type FunctionKey } from './keypad';
+import { MessageScreen, SystemScreen } from './screens/infoScreens';
+import { PosScreen, type PosOptions } from './screens/posScreen';
+import { ProgScreen } from './screens/progScreen';
+import { KeyBuffer, type EditKey, type FunctionScreen } from './screens/types';
+import type { AnyController } from './spec';
 
-type Tab = 'position' | 'program' | 'work' | 'tool' | 'toolList';
-const TABS: [Tab, string][] = [
-  ['position', CTRL.tabPosition],
-  ['program', CTRL.tabProgram],
-  ['work', CTRL.tabWork],
-  ['tool', CTRL.tabTool],
-  ['toolList', CTRL.tabToolList],
-];
-
-interface CoordBlock {
-  root: HTMLElement;
-  cells: Partial<Record<AxisKey, HTMLElement>>;
-}
-
-export interface DisplayOptions {
-  /** 좌표 표시의 X 를 직경값으로 (선반) */
-  xDiameter: boolean;
-  /** 공구 끝과 소재 사이 거리 표시 문구, 가까우면 near */
-  touch(): { text: string; near: boolean };
+export interface DisplayOptions extends PosOptions {
+  offsets: FunctionScreen;
+  /** SYSTEM 화면에 보일 기계 정보 */
+  systemInfo: readonly [string, string][];
+  /** EDIT 모드에서 프로그램을 고쳤을 때 */
+  onProgramEdit(source: string): void;
 }
 
 export class ControllerDisplay {
   readonly element = h('section', 'ctl-display');
-  private tab: Tab = 'position';
-  private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
-  private readonly pages = new Map<Tab, HTMLElement>();
   private readonly statusMode = text('span', '', 'ctl-chip');
   private readonly statusRun = text('span', '', 'ctl-chip');
+  private readonly statusAlm = text('span', 'ALM', 'ctl-chip ctl-alm');
+  private readonly statusProg = text('span', '', 'ctl-chip ctl-prog-no');
   private readonly message = h('div', 'ctl-message');
   private readonly homedBanner = text('div', CTRL.notHomedBanner, 'ctl-banner');
-  private readonly abs: CoordBlock;
-  private readonly rel: CoordBlock;
-  private readonly mach: CoordBlock;
-  private readonly dtg: CoordBlock;
-  private readonly live = h('div', 'ctl-live');
-  private readonly touch = text('div', '', 'ctl-touch');
   private readonly blockLine = text('div', '', 'ctl-block');
-  private readonly programList = h('ol', 'ctl-program');
+  private readonly screenHost = h('div', 'ctl-pages');
+  private readonly softBar = h('div', 'ctl-softkeys');
+  private readonly bufferLine = h('div', 'ctl-buffer');
+  private readonly bufferText = text('span', '', 'ctl-buffer-text');
+  private readonly bufferMsg = text('span', '', 'ctl-buffer-msg');
+  private readonly fnButtons = new Map<FunctionKey, HTMLButtonElement>();
+  private readonly buffer = new KeyBuffer();
+  private readonly screens: Record<FunctionKey, FunctionScreen>;
+  private readonly prog: ProgScreen;
+  private readonly messages = new MessageScreen();
+  private current: FunctionKey = 'pos';
   private programLines: string[] = [];
-  private lastHighlight = -1;
-  private readonly axes: readonly AxisKey[];
+  private softKeySignature = '';
+  readonly keypad: Keypad;
 
   constructor(
     private readonly c: AnyController,
-    private readonly offsets: OffsetPages,
-    private readonly opts: DisplayOptions,
+    opts: DisplayOptions,
   ) {
-    this.axes = c.kernel.axes;
-    const bar = h('div', 'ctl-tabs');
-    for (const [t, label] of TABS) {
-      const b = button(label, () => this.showTab(t), 'ctl-tab');
-      this.tabButtons.set(t, b);
-      bar.append(b);
-    }
     const status = h('div', 'ctl-status');
-    status.append(this.statusMode, this.statusRun);
+    status.append(this.statusMode, this.statusRun, this.statusAlm, this.statusProg);
 
-    // 위치 탭
-    const position = h('div', 'ctl-page');
-    this.abs = coordBlock(CTRL.absolute, this.axes, 'ctl-coord-big');
-    this.rel = coordBlock(CTRL.relative, this.axes);
-    this.mach = coordBlock(CTRL.machine, this.axes);
-    this.dtg = coordBlock(CTRL.distanceToGo, this.axes);
-    const relButtons = h('div', 'ctl-rel-buttons');
-    for (const a of this.axes) relButtons.append(button(CTRL.relZero(a.toUpperCase()), () => this.c.setRelativeZero(a), 'btn btn-small'));
-    this.rel.root.append(relButtons);
-    const small = h('div', 'ctl-coord-row');
-    small.append(this.rel.root, this.mach.root, this.dtg.root);
-    position.append(this.abs.root, small, this.live, this.touch, this.blockLine);
+    this.prog = new ProgScreen(c, opts.onProgramEdit);
+    this.screens = {
+      pos: new PosScreen(c, opts),
+      prog: this.prog,
+      offset: opts.offsets,
+      system: new SystemScreen(opts.systemInfo),
+      message: this.messages,
+    };
+    for (const s of Object.values(this.screens)) this.screenHost.append(s.element);
 
-    // 프로그램 탭
-    const program = h('div', 'ctl-page');
-    program.append(this.programList);
+    this.bufferLine.append(text('span', '>', 'ctl-buffer-prompt'), this.bufferText, text('span', '_', 'ctl-buffer-caret'), this.bufferMsg);
 
-    this.pages.set('position', position);
-    this.pages.set('program', program);
-    this.pages.set('work', this.offsets.workPage);
-    this.pages.set('tool', this.offsets.toolPage);
-    this.pages.set('toolList', this.offsets.toolListPage);
+    const fnBar = h('div', 'ctl-fnkeys');
+    for (const [k, label] of FUNCTION_KEYS) {
+      const b = button(label, () => this.showScreen(k), 'mdi-key mdi-fn');
+      this.fnButtons.set(k, b);
+      fnBar.append(b);
+    }
 
-    const pages = h('div', 'ctl-pages');
-    for (const p of this.pages.values()) pages.append(p);
-    this.element.append(status, this.message, this.homedBanner, bar, pages);
-    this.showTab('position');
+    this.keypad = new Keypad({
+      char: (s) => {
+        this.buffer.add(s);
+        this.renderBuffer('');
+      },
+      cancel: () => {
+        this.buffer.cancel();
+        this.renderBuffer('');
+      },
+      edit: (k) => this.editKey(k),
+      reset: () => {
+        this.c.reset();
+        this.buffer.clear();
+        this.renderBuffer('');
+      },
+      fn: (k) => this.showScreen(k),
+    });
+
+    const screen = h('div', 'ctl-screen');
+    screen.append(status, this.message, this.homedBanner, this.screenHost, this.blockLine, this.softBar, this.bufferLine);
+    this.element.append(screen, fnBar, this.keypad.element);
+    this.showScreen('pos');
   }
 
   setProgram(source: string): void {
     this.programLines = source.split(/\r?\n/);
-    this.programList.replaceChildren(...this.programLines.map((l, i) => text('li', l || ' ', i % 2 ? 'odd' : '')));
-    this.lastHighlight = -1;
+    this.prog.setSource(source);
+    this.update();
+  }
+
+  /** 지금 화면이 PC 키보드 입력을 받을 때 (가상 컨트롤러 화면이 보일 때) */
+  attachKeyboard(isActive: () => boolean): void {
+    this.keypad.attachKeyboard(this.element, isActive);
   }
 
   update(): void {
     const c = this.c;
     const [ko, en] = CTRL.modes[c.mode];
-    setText(this.statusMode, `${ko} ${en}`);
+    setText(this.statusMode, `${en} ${ko}`);
     setText(this.statusRun, CTRL.runState[c.run]);
     this.statusRun.dataset.state = c.run;
+    this.statusAlm.hidden = !c.alarm;
+    setText(this.statusProg, programNumber(this.programLines));
 
     const shown = c.alarm ?? c.notice;
+    this.messages.observe(shown, c.alarm !== undefined);
     this.message.hidden = !shown;
     if (shown) {
       const where = shown.line !== undefined && shown.line > 0 ? `${shown.line}줄${shown.blockNumber !== undefined ? ` (N${shown.blockNumber})` : ''} · ` : '';
@@ -116,63 +124,72 @@ export class ControllerDisplay {
     }
     this.homedBanner.hidden = c.allHomed;
 
-    if (this.tab === 'position') {
-      const dia = this.opts.xDiameter;
-      fill(this.abs, c.absolutePosition(), dia);
-      fill(this.rel, c.relativePosition(), dia);
-      fill(this.mach, c.state.machine, dia);
-      fill(this.dtg, c.distanceToGo(), dia);
-      const l = c.liveContext();
-      setText(
-        this.live,
-        `${CTRL.feedNow} ${Math.round(l.feed)} mm/min · ${CTRL.spindleNow} ${Math.round((l.spindleRpm * c.overrides.spindle) / 100)} rpm ${l.spindleDir.toUpperCase()} · ${CTRL.toolNow} T${String(l.tool).padStart(2, '0')}`,
-      );
-      const t = this.opts.touch();
-      setText(this.touch, t.text);
-      this.touch.classList.toggle('ctl-touch-near', t.near);
-    }
-
     // 실행 중인 블록 (자동 운전만 프로그램 줄과 연결된다)
     const cur = c.currentBlock;
     const line = cur?.kind === 'auto' ? c.program?.parse.blocks[cur.blockIndex]?.line : undefined;
     setText(this.blockLine, line ? `${line}: ${this.programLines[line - 1] ?? ''}` : '');
-    const idx = (line ?? 0) - 1;
-    if (idx !== this.lastHighlight) {
-      this.programList.children[this.lastHighlight]?.classList.remove('current');
-      const el = this.programList.children[idx];
-      el?.classList.add('current');
-      if (this.tab === 'program') el?.scrollIntoView({ block: 'nearest' });
-      this.lastHighlight = idx;
-    }
 
-    this.offsets.update(this.tab);
+    this.screens[this.current].update();
+    this.renderSoftKeys();
   }
 
-  private showTab(t: Tab): void {
-    this.tab = t;
-    for (const [k, b] of this.tabButtons) b.classList.toggle('active', k === t);
-    for (const [k, p] of this.pages) p.hidden = k !== t;
+  private showScreen(k: FunctionKey): void {
+    this.current = k;
+    for (const [key, s] of Object.entries(this.screens)) s.element.hidden = key !== k;
+    for (const [key, b] of this.fnButtons) b.classList.toggle('on', key === k);
+    this.screens[k].enter?.();
+    this.softKeySignature = '';
     this.update();
   }
+
+  private editKey(k: EditKey): void {
+    const r = this.screens[this.current].key(k, this.buffer);
+    if (r === undefined) return;
+    if (r === '' && !isCursorKey(k)) this.buffer.clear();
+    // PROG 화면의 찾기(▼)에 쓴 버퍼도 비운다 (OFFSET 화면의 행 이동은 버퍼를 남긴다)
+    if (r === '' && k === 'down' && this.current === 'prog') this.buffer.clear();
+    this.renderBuffer(r);
+    this.softKeySignature = '';
+    this.update();
+  }
+
+  private renderBuffer(msg: string): void {
+    setText(this.bufferText, this.buffer.text);
+    setText(this.bufferMsg, msg);
+  }
+
+  /** 소프트 키는 내용이 바뀔 때만 다시 만든다 (매 프레임 DOM 을 바꾸지 않게) */
+  private renderSoftKeys(): void {
+    const keys = this.screens[this.current].softKeys();
+    const sig = keys.map((k) => `${k.label}:${k.active ? 1 : 0}`).join('|');
+    if (sig === this.softKeySignature) return;
+    this.softKeySignature = sig;
+    const buttons = keys.map((k) => {
+      const b = button(k.label, () => {
+        const r = k.run(this.buffer);
+        if (typeof r === 'string') {
+          if (r === '') this.buffer.clear();
+          this.renderBuffer(r);
+        }
+        this.softKeySignature = '';
+        this.update();
+      }, 'ctl-softkey');
+      b.classList.toggle('on', k.active === true);
+      return b;
+    });
+    this.softBar.replaceChildren(...buttons);
+  }
 }
 
-function coordBlock(title: string, axes: readonly AxisKey[], extra = ''): CoordBlock {
-  const root = h('div', `ctl-coord ${extra}`);
-  root.append(text('div', title, 'ctl-coord-title'));
-  const cells: CoordBlock['cells'] = {};
-  for (const a of axes) {
-    const r = h('div', 'ctl-coord-line');
-    const v = text('span', '', 'ctl-coord-value');
-    r.append(text('span', a.toUpperCase(), 'ctl-coord-axis'), v);
-    cells[a] = v;
-    root.append(r);
-  }
-  return { root, cells };
+function isCursorKey(k: EditKey): boolean {
+  return k === 'up' || k === 'down' || k === 'left' || k === 'right' || k === 'pageUp' || k === 'pageDown';
 }
 
-/** 선반이면 X 는 직경값으로 (내부는 반경) */
-function fill(b: CoordBlock, v: Vec3, xDiameter: boolean): void {
-  for (const [a, cell] of Object.entries(b.cells) as [AxisKey, HTMLElement][]) {
-    setText(cell, formatCoord(a === 'x' && xDiameter ? 2 * v.x : v[a]));
+/** 프로그램 번호 표시 (O 번호가 없으면 O0000) */
+function programNumber(lines: readonly string[]): string {
+  for (const l of lines) {
+    const m = /^\s*O(\d{1,4})/i.exec(l);
+    if (m?.[1]) return `O${m[1].padStart(4, '0')}`;
   }
+  return 'O0000';
 }

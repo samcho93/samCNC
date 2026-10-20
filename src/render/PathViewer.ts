@@ -19,6 +19,8 @@ const CLICK_MOVE_TOLERANCE_PX = 4;
 /** 점선 길이 [mm] */
 const DASH_MM = 2;
 const GAP_MM = 1.5;
+/** 보는 곳에서 카메라까지 거리 (보이는 범위 배율): 맞춘 범위 밖의 앞쪽 물체는 잘린다 */
+const CAMERA_DISTANCE_FACTOR = 1.6;
 /** 화면 맞춤 여유 배율 */
 const FIT_MARGIN = 1.3;
 /** 환경 조명 흐림 정도 (금속 반사를 부드럽게) */
@@ -76,7 +78,8 @@ export class PathViewer {
     this.renderer.setClearColor(THEME.background);
     container.appendChild(this.renderer.domElement);
 
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000);
+    // 가까운 면 = 카메라 위치: 카메라와 보는 곳 사이의 물체(기계 커버 앞판 등)는 잘려 안이 보인다
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 100000);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = false;
@@ -303,7 +306,7 @@ export class PathViewer {
   private frame(center: THREE.Vector3, size: number): void {
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     this.controls.target.copy(center);
-    this.camera.position.copy(center).addScaledVector(dir, size * 4);
+    this.camera.position.copy(center).addScaledVector(dir, size * CAMERA_DISTANCE_FACTOR);
     this.camera.zoom = 1;
     this.viewSize = size * FIT_MARGIN;
     this.updateProjection();

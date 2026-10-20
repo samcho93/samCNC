@@ -46,7 +46,12 @@ export class ControllerScreen {
   private lastMachine = '';
   private programSource = '';
 
-  constructor(host: HTMLElement, makeSpec: (sink: MotionSink) => ControllerSpec) {
+  /** @param onProgramEdit 컨트롤러 EDIT 모드에서 프로그램을 고쳤을 때 (NC 에디터에 반영) */
+  constructor(
+    host: HTMLElement,
+    makeSpec: (sink: MotionSink) => ControllerSpec,
+    private readonly onProgramEdit: (source: string) => void = () => undefined,
+  ) {
     const sink: MotionSink = {
       append: (m) => this.sim.append(m),
       cutTo: (i, f) => this.sim.cutTo(i, f),
@@ -57,11 +62,15 @@ export class ControllerScreen {
     this.controller = spec.controller;
     this.controller.lockstep = true;
 
-    this.display = new ControllerDisplay(this.controller, spec.offsets(), {
+    this.display = new ControllerDisplay(this.controller, {
       xDiameter: spec.xDiameter,
       touch: () => this.touchText(),
+      offsets: spec.offsets(),
+      systemInfo: spec.systemInfo,
+      onProgramEdit: (src) => this.programEdited(src),
     });
-    this.panel = new OperatorPanel(this.controller, spec.refAllLabel);
+    this.display.attachKeyboard(() => this.visible);
+    this.panel = new OperatorPanel(this.controller, spec.refAllLabel, spec.panelExtras());
 
     const center = h('section', 'panel ctl-view');
     const viewHost = h('div', 'view-host');
@@ -212,6 +221,8 @@ export class ControllerScreen {
     if (c.version !== this.lastVersion) {
       this.lastVersion = c.version;
       this.machine?.setRunState(c.run);
+      this.machine?.setDoor(c.doorOpen);
+      this.machine?.setWorkLight(c.workLight);
       this.display.update();
       this.panel.update();
       const cur = c.currentBlock;
@@ -225,6 +236,14 @@ export class ControllerScreen {
     const prog = this.controller.program;
     if (!prog || !this.viewer) return;
     this.viewer.setMotions(this.spec.preview(prog));
+  }
+
+  /** 컨트롤러에서 프로그램을 고쳤다: 메모리 프로그램·경로 미리보기·NC 에디터에 반영 */
+  private programEdited(source: string): void {
+    this.programSource = source;
+    if (this.controller.run === 'idle' || this.controller.run === 'alarm') this.controller.setProgram(source);
+    this.refreshPath();
+    this.onProgramEdit(source);
   }
 
   /** 기계 축 이송 표시: 머시닝센터는 테이블·새들·주축 머리, 선반은 캐리지·크로스 슬라이드 */

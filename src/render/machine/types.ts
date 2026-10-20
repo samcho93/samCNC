@@ -17,5 +17,8 @@ export interface MachineModel {
   /** 내용(소재·경로·공구) 이동량: 머시닝센터는 테이블이 X·Y 로 움직이므로 (−x, −y, 0), 선반은 0 */
   contentOffset(machine: Vec3): Vec3;
   setRunState(state: MachineRunState): void;
+  /** 앞문 열림 (미닫이) */
+  setDoor(open: boolean): void;
+  setWorkLight(on: boolean): void;
   dispose(): void;
 }

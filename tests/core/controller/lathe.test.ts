@@ -17,7 +17,7 @@ class FakeSink implements MotionSink {
 function make() {
   const setup = demoLatheSetup();
   const sink = new FakeSink();
-  const c = new LatheController({ setup, powerOnPosition: LATHE_POWER_ON_POSITION, sink });
+  const c = new LatheController({ setup, powerOnPosition: LATHE_POWER_ON_POSITION, powerOnTool: 1, stations: [1, 3, 5, 7, 9, 11], sink });
   return { c, sink, setup };
 }
 
@@ -159,5 +159,70 @@ describe('LatheController: 공구 보정 측정', () => {
     expect(setup.toolOffsets[20]).toEqual({ x: 0, z: 0, r: 0, tip: 4, wearX: 0, wearZ: 0 });
     c.setToolOffset(20, 'tip', 12);
     expect(setup.toolOffsets[20]?.tip).toBe(9);
+  });
+});
+
+describe('LatheController: 인터록·수동 조작', () => {
+  it('문이 열려 있으면 사이클 스타트·주축 회전을 막는다', () => {
+    const { c } = make();
+    home(c);
+    c.setDoor(true);
+    c.setMode('mdi');
+    c.mdiText = 'G00 X60. Z10.';
+    c.cycleStart();
+    expect(c.run).toBe('idle');
+    expect(c.notice?.code).toBe(ControllerCode.DoorOpen);
+    c.setMode('jog');
+    c.spindle('cw');
+    expect(c.state.spindleDir).toBe('off');
+  });
+
+  it('운전 중에 문을 열면 일시 정지, 닫고 사이클 스타트로 계속', () => {
+    const { c } = make();
+    home(c);
+    c.setMode('mdi');
+    c.mdiText = 'T0101\nG00 X60. Z10.';
+    c.cycleStart();
+    c.tick(0.05);
+    c.setDoor(true);
+    expect(c.run).toBe('hold');
+    expect(c.notice?.code).toBe(ControllerCode.DoorOpenedHold);
+    c.setDoor(false);
+    c.cycleStart();
+    runUntilIdle(c);
+    expect(c.absolutePosition()).toEqual({ x: 30, y: 0, z: 10 });
+  });
+
+  it('척이 풀려 있으면 운전 금지, 주축이 돌면 척을 풀 수 없다', () => {
+    const { c } = make();
+    home(c);
+    c.setMode('jog');
+    c.spindle('cw');
+    c.toggleChuck();
+    expect(c.chuckClamped).toBe(true);
+    expect(c.notice?.code).toBe(ControllerCode.ChuckWhileSpinning);
+    c.spindle('off');
+    c.toggleChuck();
+    expect(c.chuckClamped).toBe(false);
+    c.setMode('mdi');
+    c.mdiText = 'G00 X60.';
+    c.cycleStart();
+    expect(c.notice?.code).toBe(ControllerCode.ChuckUnclamped);
+  });
+
+  it('수동 터렛 회전: 다음 스테이션, 보정은 적용하지 않는다', () => {
+    const { c } = make();
+    c.setMode('jog');
+    c.indexTurret();
+    expect(c.state.tool).toBe(3);
+    expect(c.state.offsetNo).toBe(0);
+    for (let i = 0; i < 5; i++) c.indexTurret();
+    expect(c.state.tool).toBe(1);
+  });
+
+  it('수동 절삭유', () => {
+    const { c } = make();
+    c.toggleCoolant();
+    expect(c.state.coolant).toBe(true);
   });
 });

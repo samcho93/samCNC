@@ -1,6 +1,6 @@
 /**
- * 보정 화면: 작업 좌표계(G54~G59), 공구 보정(H 길이 · D 반경), 공구 목록.
- * 입력 방식: 행 선택 → "X0." 같은 주소+값 입력 → [입력](값 그대로) 또는 [측정](현재 위치 기준).
+ * 머시닝센터 OFFSET 화면: 소프트 키 [공구 보정] [작업 좌표] [공구 목록] + 동작 [측정] [+입력] [입력].
+ * Fanuc 계열 입력 방식: ▲▼ 로 행을 고르고, 키 입력 버퍼에 "Z0." 처럼 주소+값을 친 뒤 소프트 키.
  */
 
 import type { Controller } from '../../core/controller/controller';
@@ -10,15 +10,18 @@ import { WORK_OFFSET_NAMES, type WorkOffsetName } from '../../core/interp';
 import type { ConfigStore } from '../config';
 import { button, formatCoord, h, setText, text } from '../dom';
 import { CTRL } from '../strings';
+import type { EditKey, FunctionScreen, KeyBuffer, SoftKey } from './screens/types';
 
 /** 공구 보정 표의 행 수 */
 const TOOL_OFFSET_ROWS = 10;
 
-export class OffsetTables {
-  readonly workPage = h('div', 'ctl-page');
-  readonly toolPage = h('div', 'ctl-page');
-  readonly toolListPage = h('div', 'ctl-page');
+type Page = 'tool' | 'work' | 'toolList';
+type Action = 'measure' | 'add' | 'set';
 
+export class OffsetTables implements FunctionScreen {
+  readonly element = h('div', 'ctl-page');
+  private page: Page = 'tool';
+  private readonly pages: Record<Page, HTMLElement> = { tool: h('div'), work: h('div'), toolList: h('div') };
   private workRow: WorkOffsetName = 'G54';
   private toolRow = 1;
   private readonly workCells = new Map<WorkOffsetName, Record<AxisKey, HTMLElement>>();
@@ -32,11 +35,36 @@ export class OffsetTables {
     this.buildWork();
     this.buildTool();
     this.buildToolList();
+    for (const p of Object.values(this.pages)) this.element.append(p);
+    this.show('tool');
   }
 
-  update(tab: string): void {
+  softKeys(): SoftKey[] {
+    const pick = (p: Page, label: string): SoftKey => ({ label, active: this.page === p, run: () => this.show(p) });
+    const keys = [pick('tool', CTRL.softToolOffset), pick('work', CTRL.softWork), pick('toolList', CTRL.softToolList)];
+    if (this.page === 'toolList') return keys;
+    const act = (a: Action, label: string): SoftKey => ({ label, run: (b) => this.apply(a, b) });
+    return [...keys, act('measure', CTRL.softMeasure), act('add', CTRL.softAddInput), act('set', CTRL.softInput)];
+  }
+
+  key(k: EditKey, buffer: KeyBuffer): string | undefined {
+    if (k === 'input') return this.page === 'toolList' ? undefined : this.apply('set', buffer);
+    if (k === 'up' || k === 'down') {
+      const d = k === 'down' ? 1 : -1;
+      if (this.page === 'tool') this.toolRow = Math.min(TOOL_OFFSET_ROWS, Math.max(1, this.toolRow + d));
+      if (this.page === 'work') {
+        const i = WORK_OFFSET_NAMES.indexOf(this.workRow);
+        this.workRow = WORK_OFFSET_NAMES[Math.min(WORK_OFFSET_NAMES.length - 1, Math.max(0, i + d))] ?? this.workRow;
+      }
+      this.update();
+      return '';
+    }
+    return undefined;
+  }
+
+  update(): void {
     const s = this.c.setup;
-    if (tab === 'work') {
+    if (this.page === 'work') {
       for (const n of WORK_OFFSET_NAMES) {
         const cells = this.workCells.get(n);
         if (!cells) continue;
@@ -46,7 +74,7 @@ export class OffsetTables {
         row?.classList.toggle('active', n === this.c.state.workOffset);
       }
     }
-    if (tab === 'tool') {
+    if (this.page === 'tool') {
       for (const [n, cell] of this.toolCells) {
         setText(cell.h, formatCoord(s.lengthOffsets[n] ?? 0));
         setText(cell.d, formatCoord(s.radiusOffsets[n] ?? 0));
@@ -54,6 +82,34 @@ export class OffsetTables {
         cell.row.classList.toggle('active', n === this.c.state.lengthOffsetNumber || n === this.c.state.cutter.d);
       }
     }
+  }
+
+  private show(p: Page): void {
+    this.page = p;
+    for (const [k, el] of Object.entries(this.pages)) el.hidden = k !== p;
+    this.update();
+  }
+
+  /** 버퍼의 "주소+값" 으로 [측정]·[+입력]·[입력] */
+  private apply(action: Action, buffer: KeyBuffer): string {
+    if (this.page === 'work') {
+      const r = parseOffsetInput(buffer.text, ['X', 'Y', 'Z']);
+      if (!r.ok) return CTRL.inputError[r.reason];
+      const axis = r.letter.toLowerCase() as AxisKey;
+      const cur = this.c.setup.workOffsets[this.workRow][axis];
+      if (action === 'measure') this.c.measureWorkOffset(this.workRow, axis, r.value);
+      else this.c.setWorkOffset(this.workRow, axis, action === 'add' ? cur + r.value : r.value);
+    } else {
+      const r = parseOffsetInput(buffer.text, action === 'measure' ? ['Z'] : ['H', 'D']);
+      if (!r.ok) return CTRL.inputError[r.reason];
+      const s = this.c.setup;
+      if (action === 'measure') this.c.measureLengthOffset(this.toolRow, r.value);
+      else if (r.letter === 'H') this.c.setLengthOffset(this.toolRow, (action === 'add' ? (s.lengthOffsets[this.toolRow] ?? 0) : 0) + r.value);
+      else this.c.setRadiusOffset(this.toolRow, (action === 'add' ? (s.radiusOffsets[this.toolRow] ?? 0) : 0) + r.value);
+    }
+    this.store.changed();
+    this.update();
+    return '';
   }
 
   private buildWork(): void {
@@ -72,23 +128,13 @@ export class OffsetTables {
       }
       tr.addEventListener('click', () => {
         this.workRow = n;
-        this.update('work');
+        this.update();
       });
       this.workCells.set(n, cells);
       this.workRows.set(n, tr);
       table.append(tr);
     }
-    const form = inputForm(CTRL.inputHintWork, (raw, measure, say) => {
-      const r = parseOffsetInput(raw, ['X', 'Y', 'Z']);
-      if (!r.ok) return say(CTRL.inputError[r.reason]);
-      const axis = r.letter.toLowerCase() as AxisKey;
-      if (measure) this.c.measureWorkOffset(this.workRow, axis, r.value);
-      else this.c.setWorkOffset(this.workRow, axis, r.value);
-      this.store.changed();
-      this.update('work');
-      say('');
-    });
-    this.workPage.append(table, form, button(CTRL.resetTables, () => this.resetTables(), 'btn btn-small'));
+    this.pages.work.append(text('div', CTRL.tabWork, 'ctl-prog-title'), table, text('p', CTRL.inputHintWork, 'op-hint'), button(CTRL.resetTables, () => this.resetTables(), 'btn btn-small'));
   }
 
   private buildTool(): void {
@@ -103,22 +149,12 @@ export class OffsetTables {
       tr.append(text('th', String(n).padStart(2, '0')), hCell, dCell);
       tr.addEventListener('click', () => {
         this.toolRow = n;
-        this.update('tool');
+        this.update();
       });
       this.toolCells.set(n, { h: hCell, d: dCell, row: tr });
       table.append(tr);
     }
-    const form = inputForm(CTRL.inputHintTool, (raw, measure, say) => {
-      const r = parseOffsetInput(raw, measure ? ['Z'] : ['H', 'D']);
-      if (!r.ok) return say(CTRL.inputError[r.reason]);
-      if (measure) this.c.measureLengthOffset(this.toolRow, r.value);
-      else if (r.letter === 'H') this.c.setLengthOffset(this.toolRow, r.value);
-      else this.c.setRadiusOffset(this.toolRow, r.value);
-      this.store.changed();
-      this.update('tool');
-      say('');
-    });
-    this.toolPage.append(table, form);
+    this.pages.tool.append(text('div', CTRL.tabTool, 'ctl-prog-title'), table, text('p', CTRL.inputHintTool, 'op-hint'));
   }
 
   private buildToolList(): void {
@@ -136,33 +172,12 @@ export class OffsetTables {
       );
       table.append(tr);
     }
-    this.toolListPage.append(text('p', CTRL.toolListNote, 'op-hint'), table);
+    this.pages.toolList.append(text('div', CTRL.tabToolList, 'ctl-prog-title'), text('p', CTRL.toolListNote, 'op-hint'), table);
   }
 
   private resetTables(): void {
     this.store.resetToDefaults();
     this.c.offsetsChanged();
-    this.update('work');
+    this.update();
   }
-}
-
-/** 입력 줄: [입력칸] [입력] [측정] + 안내 */
-export function inputForm(hint: string, onSubmit: (raw: string, measure: boolean, say: (msg: string) => void) => void): HTMLElement {
-  const form = h('div', 'ctl-input');
-  const input = h('input', 'ctl-input-field');
-  input.type = 'text';
-  input.spellcheck = false;
-  input.setAttribute('aria-label', CTRL.inputLabel);
-  const msg = text('div', '', 'ctl-input-msg');
-  const say = (m: string): void => setText(msg, m);
-  const submit = (measure: boolean): void => {
-    onSubmit(input.value, measure, say);
-  };
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') submit(false);
-  });
-  const row = h('div', 'ctl-input-row');
-  row.append(input, button(CTRL.inputSet, () => submit(false), 'btn'), button(CTRL.inputMeasure, () => submit(true), 'btn'));
-  form.append(row, msg, text('p', hint, 'op-hint'));
-  return form;
 }

@@ -39,6 +39,9 @@ export class MillMachine implements MachineModel {
   private readonly cover = new THREE.Group();
   private readonly tower: SignalTower;
   private readonly tableCenter: { x: number; y: number };
+  /** 미닫이 앞문 두 짝 (열면 양쪽으로 비켜 난다) */
+  private readonly doors: { group: THREE.Group; open: number }[] = [];
+  private readonly lamp: THREE.Mesh;
 
   constructor(opts: MillMachineOptions) {
     const { min, max } = opts.travel;
@@ -147,24 +150,28 @@ export class MillMachine implements MachineModel {
     c.add(slab('cover', cx0, -720, cy0 - 30, cy0, doorZ0, cz1));
     c.add(slab('cover', 720, cx1, cy0 - 30, cy0, doorZ0, cz1));
     c.add(slab('cover', -720, 720, cy0 - 30, cy0, doorZ1, cz1));
-    for (const [x0, x1] of [
-      [-720, 0],
-      [0, 720],
+    for (const [x0, x1, open] of [
+      [-720, 0, -660],
+      [0, 720, 660],
     ] as const) {
       const frame = 70;
-      c.add(slab('coverDark', x0, x1, cy0 - 60, cy0 - 30, doorZ0, doorZ0 + frame));
-      c.add(slab('coverDark', x0, x1, cy0 - 60, cy0 - 30, doorZ1 - frame, doorZ1));
-      c.add(slab('coverDark', x0, x0 + frame, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
-      c.add(slab('coverDark', x1 - frame, x1, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
-      c.add(slab('glass', x0 + frame, x1 - frame, cy0 - 48, cy0 - 42, doorZ0 + frame, doorZ1 - frame));
+      const d = new THREE.Group();
+      d.add(slab('coverDark', x0, x1, cy0 - 60, cy0 - 30, doorZ0, doorZ0 + frame));
+      d.add(slab('coverDark', x0, x1, cy0 - 60, cy0 - 30, doorZ1 - frame, doorZ1));
+      d.add(slab('coverDark', x0, x0 + frame, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
+      d.add(slab('coverDark', x1 - frame, x1, cy0 - 60, cy0 - 30, doorZ0, doorZ1));
+      d.add(slab('glass', x0 + frame, x1 - frame, cy0 - 48, cy0 - 42, doorZ0 + frame, doorZ1 - frame));
       // 손잡이
       const hx = x0 === 0 ? x0 + frame + 30 : x1 - frame - 30;
-      c.add(slab('steel', hx - 10, hx + 10, cy0 - 95, cy0 - 60, (doorZ0 + doorZ1) / 2 - 150, (doorZ0 + doorZ1) / 2 + 150));
+      d.add(slab('steel', hx - 10, hx + 10, cy0 - 95, cy0 - 60, (doorZ0 + doorZ1) / 2 - 150, (doorZ0 + doorZ1) / 2 + 150));
+      c.add(d);
+      this.doors.push({ group: d, open });
     }
     // 안쪽 칩 받이 (경사판)
     c.add(slab('castingDark', cx0, cx1, cy0, cy1, floor + 60, floor + 90));
     // 작업등 (안쪽 뒤 위)
-    c.add(slab('light', -500, 500, cy1 - 40, cy1 - 10, cz1 - 140, cz1 - 110));
+    this.lamp = slab('light', -500, 500, cy1 - 40, cy1 - 10, cz1 - 140, cz1 - 110);
+    c.add(this.lamp);
     // 조작반 (오른쪽 앞, 팔에 달림)
     c.add(slab('coverDark', cx1 + 30, cx1 + 120, cy0 + 40, cy0 + 120, doorZ1 - 100, doorZ1 - 40));
     c.add(pendant(cx1 + 330, cy0 - 20, doorZ1 - 330));
@@ -190,6 +197,14 @@ export class MillMachine implements MachineModel {
 
   setRunState(state: MachineRunState): void {
     this.tower.setState(state);
+  }
+
+  setDoor(open: boolean): void {
+    for (const d of this.doors) d.group.position.x = open ? d.open : 0;
+  }
+
+  setWorkLight(on: boolean): void {
+    (this.lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? 0.9 : 0;
   }
 
   dispose(): void {

@@ -1,6 +1,7 @@
 /**
  * 조작반 (자체 디자인 범용 레이아웃): 모드, 사이클 스타트·피드 홀드·리셋·비상 정지,
- * 스위치, 오버라이드, 조그, 핸들, 수동 주축, 원점 복귀, MDI 입력.
+ * 스위치, 오버라이드, 조그, 핸들, 수동 주축, 원점 복귀, 기계 조작(문·절삭유·작업등, 선반은 척·터렛).
+ * MDI 프로그램은 표시 화면의 PROG 화면에서 MDI 키패드로 입력한다.
  */
 
 import {
@@ -39,13 +40,17 @@ export class OperatorPanel {
   private readonly startButton: HTMLButtonElement;
   private readonly holdButton: HTMLButtonElement;
   private readonly sections: Record<'jog' | 'handle' | 'ref' | 'mdi' | 'edit' | 'spindle', HTMLElement>;
-  readonly mdiInput = h('textarea', 'op-mdi');
+  private readonly extraButtons: { b: HTMLButtonElement; extra: PanelExtra }[] = [];
   private wheelAccum = 0;
 
-  /** @param refAllLabel 전체 원점 복귀 버튼 문구 (축 순서가 기계마다 다르다) */
+  /**
+   * @param refAllLabel 전체 원점 복귀 버튼 문구 (축 순서가 기계마다 다르다)
+   * @param extras 기계 조작 버튼 (문·절삭유·작업등, 선반은 척·터렛)
+   */
   constructor(
     private readonly c: AnyController,
     refAllLabel: string,
+    extras: readonly PanelExtra[],
   ) {
     const axes = c.kernel.axes;
     // 모드
@@ -186,14 +191,22 @@ export class OperatorPanel {
     }
     ref.body.append(button(refAllLabel, () => this.c.referenceReturn(), 'op-key'), lamps, text('p', CTRL.refHint, 'op-hint'));
 
-    // MDI / 편집 안내
+    // MDI / 편집 안내 (입력은 표시 화면의 PROG 화면 + MDI 키패드)
     const mdi = group(CTRL.mdiTitle, 'op-mdi-group');
-    this.mdiInput.placeholder = CTRL.mdiPlaceholder;
-    this.mdiInput.spellcheck = false;
-    this.mdiInput.addEventListener('input', () => (this.c.mdiText = this.mdiInput.value));
-    mdi.body.append(this.mdiInput);
+    mdi.body.append(text('p', CTRL.mdiHint, 'op-hint'));
     const edit = group('', 'op-edit');
     edit.body.append(text('p', CTRL.editHint, 'op-hint'));
+
+    // 기계 조작
+    const machine = group(CTRL.machineGroup, 'op-machine');
+    for (const extra of extras) {
+      const b = button(extra.label, () => {
+        extra.run();
+        this.c.version++;
+      }, 'op-key op-small op-toggle');
+      this.extraButtons.push({ b, extra });
+      machine.body.append(b);
+    }
 
     this.sections = {
       jog: jog.root,
@@ -212,6 +225,7 @@ export class OperatorPanel {
       handle.root,
       spindle.root,
       ref.root,
+      machine.root,
       sw.root,
       ov.root,
     );
@@ -232,6 +246,11 @@ export class OperatorPanel {
     setText(this.estopButton, c.estop ? CTRL.estopRelease : CTRL.estop);
     setText(this.feedValue, `${c.overrides.feed}%`);
     setText(this.spindleValue, `${c.overrides.spindle}%`);
+    for (const { b, extra } of this.extraButtons) {
+      const on = extra.isOn?.() ?? false;
+      b.classList.toggle('on', on);
+      if (extra.labelOn) setText(b, on ? extra.labelOn : extra.label);
+    }
 
     const m = c.mode;
     this.sections.jog.hidden = m !== 'jog' && m !== 'ref';
@@ -251,6 +270,15 @@ export class OperatorPanel {
     this.c.overrides.spindle = clamp(this.c.overrides.spindle + delta, SPINDLE_OVERRIDE_MIN, SPINDLE_OVERRIDE_MAX);
     this.c.version++;
   }
+}
+
+/** 기계 조작 버튼 하나 */
+export interface PanelExtra {
+  label: string;
+  /** 켜져 있을 때 문구 (없으면 label 그대로) */
+  labelOn?: string;
+  run(): void;
+  isOn?(): boolean;
 }
 
 function group(title: string, className: string): { root: HTMLElement; body: HTMLElement } {

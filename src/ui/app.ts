@@ -112,7 +112,12 @@ export function mountApp(root: HTMLElement): void {
     controllerTab.classList.toggle('active', toController);
     if (toController) {
       // WebGL 화면은 처음 열 때 만든다
-      controllerScreen ??= new ControllerScreen(controllerHost, makeSpec);
+      controllerScreen ??= new ControllerScreen(controllerHost, makeSpec, (source) => {
+        // 컨트롤러 EDIT 모드에서 고친 프로그램을 NC 에디터에도
+        editor.value = source;
+        saveProgram(profile, source);
+        runProgram();
+      });
       controllerScreen.setProgram(editor.value);
       controllerScreen.show();
     } else {

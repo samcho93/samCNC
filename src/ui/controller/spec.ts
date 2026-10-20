@@ -27,16 +27,10 @@ import { CTRL } from '../strings';
 import { latheVisuals, millVisuals, type MachineVisuals } from '../visuals';
 import { LatheOffsetTables } from './latheOffsets';
 import { OffsetTables } from './offsets';
+import type { PanelExtra } from './panel';
+import type { FunctionScreen } from './screens/types';
 
 export type AnyController = CncController<KernelState>;
-
-/** 작업 좌표계 / 공구 보정 / 공구 목록 탭 */
-export interface OffsetPages {
-  readonly workPage: HTMLElement;
-  readonly toolPage: HTMLElement;
-  readonly toolListPage: HTMLElement;
-  update(tab: string): void;
-}
 
 export interface ControllerSpec {
   controller: AnyController;
@@ -48,7 +42,12 @@ export interface ControllerSpec {
   workOrigin: Vec3;
   refAllLabel: string;
   touchLabel: string;
-  offsets(): OffsetPages;
+  /** OFFSET/SETTING 기능 화면 */
+  offsets(): FunctionScreen;
+  /** 기계 조작 버튼 (문·절삭유·작업등, 선반은 척·터렛) */
+  panelExtras(): PanelExtra[];
+  /** SYSTEM 화면의 기계 정보 */
+  systemInfo: readonly [string, string][];
   onTablesChange(fn: () => void): void;
   /** 원점 복귀한 상태에서 현재 보정값으로 프로그램을 실행했을 때의 경로 (표시용) */
   preview(program: CheckResult): Motion[];
@@ -69,6 +68,14 @@ export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
     refAllLabel: CTRL.refAll,
     touchLabel: CTRL.touchDistance,
     offsets: () => new OffsetTables(c, store),
+    panelExtras: () => commonExtras(c),
+    systemInfo: [
+      [CTRL.sysMachine, CTRL.sysMill],
+      [CTRL.sysControl, CTRL.sysControlValue],
+      [CTRL.sysTravel, travelText(setup.travel, false)],
+      [CTRL.sysRapid, `${setup.rapidRateMmPerMin} mm/min`],
+      [CTRL.sysTools, `${Object.keys(sim.tools).length}`],
+    ],
     onTablesChange: (fn) => store.onChange(fn),
     preview: (prog) => interpret(prog.parse, setup, initialInterpState(setup)).timeline.filter(isMotion),
     collisionAlarm: (col) => collisionDiagnostic(col, sim.tools),
@@ -78,7 +85,13 @@ export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
 
 export function latheSpec(store: LatheConfigStore, sink: MotionSink): ControllerSpec {
   const { setup, sim } = store.config;
-  const c = new LatheController({ setup, powerOnPosition: LATHE_POWER_ON_POSITION, powerOnTool: 1, sink });
+  const c = new LatheController({
+    setup,
+    powerOnPosition: LATHE_POWER_ON_POSITION,
+    powerOnTool: 1,
+    stations: Object.keys(sim.tools).map(Number),
+    sink,
+  });
   return {
     controller: c,
     lathe: true,
@@ -88,6 +101,20 @@ export function latheSpec(store: LatheConfigStore, sink: MotionSink): Controller
     refAllLabel: CTRL.refAllLathe,
     touchLabel: CTRL.touchDistanceLathe,
     offsets: () => new LatheOffsetTables(c, store),
+    panelExtras: () => [
+      ...commonExtras(c),
+      { label: CTRL.chuckUnclamp, labelOn: CTRL.chuckClamp, run: () => c.toggleChuck(), isOn: () => !c.chuckClamped },
+      { label: CTRL.turretIndex, run: () => c.indexTurret() },
+    ],
+    systemInfo: [
+      [CTRL.sysMachine, CTRL.sysLathe],
+      [CTRL.sysControl, CTRL.sysControlValue],
+      [CTRL.sysTravel, travelText(setup.travel, true)],
+      [CTRL.sysRapid, `${setup.rapidRateMmPerMin} mm/min`],
+      [CTRL.sysMaxRpm, `${setup.maxSpindleRpm} rpm`],
+      [CTRL.sysChuck, `Ø${sim.stock.chuckDiameter} mm`],
+      [CTRL.sysTurret, CTRL.sysTurretValue(Object.keys(sim.tools).length)],
+    ],
     onTablesChange: (fn) => store.onChange(fn),
     preview: (prog) => latheDisplayMotions(sim, interpretLathe(prog.parse, setup).timeline.filter(isMotion)),
     collisionAlarm: (col) => collisionDiagnostic(col, {}, latheReportOptions(sim)),
@@ -98,4 +125,19 @@ export function latheSpec(store: LatheConfigStore, sink: MotionSink): Controller
         toWorld: (p) => viewer.contentToWorld(p),
       }),
   };
+}
+
+/** 문·절삭유·작업등 (머시닝센터·선반 공통) */
+function commonExtras(c: AnyController): PanelExtra[] {
+  return [
+    { label: CTRL.doorOpen, labelOn: CTRL.doorClose, run: () => c.setDoor(!c.doorOpen), isOn: () => c.doorOpen },
+    { label: CTRL.coolantLabel, run: () => c.toggleCoolant(), isOn: () => c.state.coolant },
+    { label: CTRL.workLightLabel, run: () => c.toggleWorkLight(), isOn: () => c.workLight },
+  ];
+}
+
+/** 이송 범위 문구 (선반 X 는 직경값) */
+function travelText(t: { min: Vec3; max: Vec3 }, lathe: boolean): string {
+  const span = (a: 'x' | 'y' | 'z'): number => Math.round((t.max[a] - t.min[a]) * (lathe && a === 'x' ? 2 : 1));
+  return lathe ? `X${span('x')} Z${span('z')}` : `X${span('x')} Y${span('y')} Z${span('z')}`;
 }
