@@ -40,6 +40,8 @@ interface LState {
   roughDepthSet: boolean;
   /** G96 주속 일정 제어 중인지 */
   css: boolean;
+  /** G73 두 줄 형식 첫 블록으로 반복 횟수가 정해졌는지 */
+  patternCountSet: boolean;
   /** G96 중 G32 경고를 이미 냈는지 (G96 을 다시 지령하면 초기화) */
   threadCssWarned: boolean;
 }
@@ -59,6 +61,7 @@ const initial = (): LState => ({
   roughDepthSet: false,
   css: false,
   threadCssWarned: false,
+  patternCountSet: false,
 });
 
 const unknown = (): LState => ({ ...initial(), motion: undefined, feed: 'unknown', spindle: 'unknown', maxRpmSet: true, toolSelected: undefined });
@@ -157,11 +160,14 @@ function decimalRule(v: BlockView, s: LState, report: Report): void {
   const dwell = v.hasG(4);
   // G75/G76 한 줄 형식의 I·K 는 소수점 없이(0.001mm 단위) 쓰는 값이다
   const threadOrGroove = v.hasG(75) || v.hasG(76);
+  // G73 첫 블록의 R 은 길이가 아니라 반복 횟수다
+  const patternCount = v.hasG(73) && !v.get('P');
   const units = v.hasG(20) ? 'inch' : v.hasG(21) ? 'mm' : s.units;
   for (const w of v.block.words) {
     if (!LATHE_LENGTH_ADDRESSES.has(w.letter) || w.hasDecimalPoint || w.value === 0) continue;
     if (dwell && (w.letter === 'U' || w.letter === 'X')) continue;
     if (threadOrGroove && (w.letter === 'I' || w.letter === 'K')) continue;
+    if (patternCount && w.letter === 'R') continue;
     const label = units === 'inch' ? 'inch' : 'mm';
     report(CheckCode.MissingDecimalPoint, w.column, {
       letter: w.letter,
@@ -354,7 +360,7 @@ const ROUGH_FIRST: Readonly<Record<number, { letter: 'U' | 'W'; firstBlock: stri
   72: { letter: 'W', firstBlock: 'G72 W2. R0.5' },
 };
 
-/** G71 / G72 / G70 블록 구조 검사 (두 줄·한 줄 형식), G76 / G75 는 threadGrooveRule */
+/** G71 / G72 / G73 / G70 블록 구조 검사 (두 줄·한 줄 형식), G76 / G75 는 threadGrooveRule */
 function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>, report: Report): void {
   const g = v.gWords.find((w) => LATHE_CYCLE_G.has(w.value));
   if (!g) return;
@@ -364,6 +370,12 @@ function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>
   const q = v.get('Q');
   const rough = ROUGH_FIRST[g.value];
   const depthParams = rough && { code, letter: rough.letter, firstBlock: rough.firstBlock };
+  if (g.value === 73 && !p && !q) {
+    // 두 줄 형식 첫 블록 (U·W = 첫 회 도피량, R = 반복 횟수)
+    if (v.get('R')) s.patternCountSet = true;
+    else report(CheckCode.PatternCountMissing, g.column);
+    return;
+  }
   if (rough && !p && !q) {
     // 두 줄 형식 첫 블록 (U(G71)·W(G72) = 절입량, R = 후퇴량)
     if (v.get(rough.letter)) s.roughDepthSet = true;
@@ -375,6 +387,7 @@ function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>
     return;
   }
   if (rough && !v.get('D') && !s.roughDepthSet) report(CheckCode.CycleRoughDepthMissing, g.column, depthParams);
+  if (g.value === 73 && !v.get('D') && !s.patternCountSet) report(CheckCode.PatternCountMissing, g.column);
   for (const [letter, w] of [
     ['P', p],
     ['Q', q],

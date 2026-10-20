@@ -28,6 +28,8 @@ export type LatheCutTool =
       bodyZ: -1 | 0 | 1;
       /** 몸통 바닥 날 길이 (인선 중심부터). 없으면 INSERT_BODY_LENGTH_MM. 홈 바이트는 폭 − R */
       bodyLength?: number;
+      /** 몸통 쪽 날이 Z 축에서 올라가는 각도 [rad] (부절삭날 여유각). 없으면 0 = 평평 */
+      endClearanceRad?: number;
     }
   | { kind: 'drill'; radius: number; pointAngleDeg?: number }
   /** 나사 바이트: 날 끝(가상 인선점)에서 양쪽으로 날 각도의 절반만큼 벌어진 V 형 */
@@ -178,6 +180,11 @@ function stampTurning(p: HeightMap, tipR: number, tipZ: number, tool: Extract<La
   const cz = tipZ + tool.tipToCenter.z;
   if (cr - R >= p.top) return NONE; // 소재 위
   const body = tool.bodyLength ?? INSERT_BODY_LENGTH_MM;
+  // 몸통 쪽 날: 인선 원에 접하며 Z 축에서 θ 만큼 올라가는 직선. 접점은 중심에서 몸통 쪽으로 R·sinθ
+  const theta = tool.endClearanceRad ?? 0;
+  const tanT = Math.tan(theta);
+  const touchDz = R * Math.sin(theta);
+  const touchR = cr - R * Math.cos(theta);
   const zLo = cz - R - (tool.bodyZ < 0 ? body : 0);
   const zHi = cz + R + (tool.bodyZ > 0 ? body : 0);
   const i0 = Math.max(0, Math.floor((zLo - p.originX) / p.cell));
@@ -190,10 +197,10 @@ function stampTurning(p: HeightMap, tipR: number, tipZ: number, tool: Extract<La
   for (let i = i0; i <= i1; i++) {
     const dz = zOfCell(p, i) - cz;
     let lower: number;
-    if (dz * tool.bodyZ > 0) {
-      // 몸통 쪽: 인선 원 바닥 높이의 평평한 날
+    if (dz * tool.bodyZ > touchDz) {
+      // 몸통 쪽: 접점에서 θ 로 올라가는 날 (θ = 0 이면 인선 원 바닥 높이의 평평한 날)
       if (Math.abs(dz) > body) continue;
-      lower = cr - R;
+      lower = touchR + (Math.abs(dz) - touchDz) * tanT;
     } else {
       if (Math.abs(dz) > R) continue;
       lower = cr - Math.sqrt(R * R - dz * dz);

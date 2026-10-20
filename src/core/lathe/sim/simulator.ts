@@ -174,6 +174,7 @@ function cutToolOf(def: LatheToolDef): LatheCutTool {
   const t: LatheCutTool = { kind: 'turning', noseRadius: def.noseRadius, tipToCenter: { r: tv.x, z: tv.z }, bodyZ };
   // 홈 바이트: 바닥 날이 폭만큼 (인선 중심부터 폭 − R)
   if (def.kind === 'grooving') t.bodyLength = Math.max(0, (def.width ?? 0) - def.noseRadius);
+  if (def.endClearanceDeg) t.endClearanceRad = def.endClearanceDeg * (Math.PI / 180);
   return t;
 }
 

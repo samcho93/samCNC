@@ -3,7 +3,9 @@
  *
  * G71 두 줄: G71 U(Δd) R(e)  /  G71 P(ns) Q(nf) U(Δu) W(Δw) F S T      한 줄: G71 P Q U W D(Δd) F S T
  * G72 두 줄: G72 W(Δd) R(e)  /  G72 P(ns) Q(nf) U(Δu) W(Δw) F S T      한 줄: G72 P Q U W D(Δd) F S T
+ * G73 두 줄: G73 U(Δi) W(Δk) R(d)  /  G73 P(ns) Q(nf) U(Δu) W(Δw) F S T  한 줄: G73 P Q I(Δi) K(Δk) U W D(d) F S T
  * G72 는 G71 의 X·Z 를 맞바꾼 것이다: Z 방향으로 Δd 씩 들어가며 −X 방향으로 깎는다.
+ * G73 의 Δi 는 반경값, d 는 반복 횟수(소수점 없이 R5, D5)다.
  */
 
 import type { Block } from '../gcode/ast';
@@ -14,7 +16,7 @@ import { copy, vec } from '../interp/geom';
 import { isMotion } from '../interp/types';
 import { InterpCode, type InterpCodeValue } from '../messages';
 import type { Vec3 } from '../types';
-import { roughTurnTypeI, type ContourSeg, type CycleMove, type RoughError, type RZ } from './cycles';
+import { patternRepeat, roughTurnTypeI, type ContourSeg, type CycleMove, type RoughError, type RZ } from './cycles';
 import { cloneLatheState, compFor, DEFAULT_ROUGH_RETRACT_MM, LatheEmitter, type LatheState } from './state';
 import type { LatheSetup } from './types';
 
@@ -145,11 +147,58 @@ export function runRough(g: 71 | 72, s: LatheState, setup: LatheSetup, em: Lathe
     em.report(ROUGH_ERROR[res.error], { code, ns: blockNo(ns), nf: blockNo(nf), shape: kind.shape, inner: kind.inner, firstBlock: kind.firstBlock });
     return after;
   }
-  for (const m of res.moves) {
+  emitMoves(em, res.moves);
+  return after;
+}
+
+function emitMoves(em: LatheEmitter, moves: readonly CycleMove[]): void {
+  for (const m of moves) {
     const to = vec(m.to.r, 0, m.to.z);
     if (m.kind === 'arc') em.arc(to, vec(m.center.r, 0, m.center.z), m.clockwise);
     else em.line(m.kind, to);
   }
+}
+
+/** G73 형상 반복 (두 줄·한 줄 형식). 끝나면 형상 마지막 블록(nf) 다음 블록으로 간다 */
+export function runG73(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView, cyc: CycleCtx): Flow {
+  const units = s.units;
+  const len = (letter: string): number | undefined => {
+    const w = v.get(letter);
+    return w ? lengthToMm(w, units) : undefined;
+  };
+  const p = v.get('P');
+  if (!p) {
+    // 두 줄 형식 첫 블록: U = X 도피량(반경), W = Z 도피량, R = 반복 횟수
+    const u = len('U');
+    const w = len('W');
+    const r = v.get('R');
+    if (u !== undefined) s.pattern.reliefR = u;
+    if (w !== undefined) s.pattern.reliefZ = w;
+    if (r) s.pattern.count = Math.round(r.value);
+    return { kind: 'next' };
+  }
+  const range = shapeRange(v, cyc, em, 'G73');
+  if (!range) return { kind: 'next' };
+  const [ns, nf] = range;
+  const after: Flow = { kind: 'goto', index: nf + 1 };
+  const d = v.get('D');
+  const count = d ? d.value : s.pattern.count;
+  if (count === undefined || !(Math.round(count) >= 1)) {
+    em.report(InterpCode.PatternCountMissing);
+    return after;
+  }
+  const contour = extractContour(s, setup, cyc, ns, nf);
+  const res = patternRepeat({ r: s.programmed.x, z: s.programmed.z }, contour, {
+    reliefR: len('I') ?? s.pattern.reliefR,
+    reliefZ: len('K') ?? s.pattern.reliefZ,
+    count,
+    allowR: (len('U') ?? 0) / 2,
+    allowZ: len('W') ?? 0,
+  });
+  if (res.error === 'empty') {
+    em.report(InterpCode.CycleShapeEmpty, { code: 'G73', ns: cyc.blocks[ns]?.blockNumber ?? ns, nf: cyc.blocks[nf]?.blockNumber ?? nf });
+  } else if (res.error) em.report(InterpCode.PatternCountMissing);
+  else emitMoves(em, res.moves);
   return after;
 }
 

@@ -6,7 +6,7 @@
  * - 주축: G97 S = rpm, G96 S = 주속 [m/min] → rpm = 1000·V / (π·D), G50 S 또는 기계 최고 회전수로 제한.
  * - 공구: T0101 → 공구 1, 보정 1 (형상 + 마모). 보정은 다음 이동부터 반영된다.
  * - G32: 주축과 동기된 나사 절삭 직선 이동 (F = 리드).
- * - 상태·출력은 state.ts, 복합 반복 사이클은 roughRun.ts(G71/G72/G70)·threadRun.ts(G76/G75).
+ * - 상태·출력은 state.ts, 복합 반복 사이클은 roughRun.ts(G71/G72/G73/G70)·threadRun.ts(G76/G75).
  */
 
 import { estimateTimes, runProgramFlow, type Flow } from '../interp/flow';
@@ -21,7 +21,7 @@ import { InterpCode } from '../messages';
 import type { Diagnostic, Vec3 } from '../types';
 import { latheGroup, LatheGroup, splitT } from './codes';
 import { targetOf } from './target';
-import { runG70, runRough, type CycleCtx } from './roughRun';
+import { runG70, runG73, runRough, type CycleCtx } from './roughRun';
 import { runG75, runG76 } from './threadRun';
 import { applyNoseComp } from './nose';
 import { cloneLatheState, compFor, initialLatheState, LatheEmitter, spindleRpmAt, toProgramL, type LatheState } from './state';
@@ -146,9 +146,10 @@ function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v
     em.event({ kind: 'coolant', on: true });
   }
 
-  if (v.hasG(71) || v.hasG(72) || v.hasG(70)) {
+  if (v.hasG(71) || v.hasG(72) || v.hasG(73) || v.hasG(70)) {
     if (!cyc.allowCycles) return { kind: 'next' };
     if (v.hasG(70)) return runG70(s, setup, em, v, cyc);
+    if (v.hasG(73)) return runG73(s, setup, em, v, cyc);
     return runRough(v.hasG(71) ? 71 : 72, s, setup, em, v, cyc);
   }
   if (v.hasG(76)) return runG76(s, em, v);

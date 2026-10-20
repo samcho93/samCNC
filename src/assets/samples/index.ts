@@ -30,6 +30,8 @@ import latheThreadErrors from './lathe/L14-thread-errors.nc?raw';
 import latheG72Facing from './lathe/L08-g72-facing.nc?raw';
 import latheG32Thread from './lathe/L09-g32-thread.nc?raw';
 import latheG72G32Errors from './lathe/L15-g72-g32-errors.nc?raw';
+import latheG73Pattern from './lathe/L10-g73-pattern.nc?raw';
+import latheG73Errors from './lathe/L16-g73-errors.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
@@ -233,6 +235,14 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'lathe',
+    id: 'L10-g73-pattern',
+    category: 'normal',
+    title: 'G73 형상 반복 (오목 R13)',
+    description: 'G71 로는 깎을 수 없는 오목한 형상을 G73 으로 8번 반복해 깎습니다. 봉재에서는 처음 몇 번이 허공을 깎는 것도 확인해 보세요.',
+    source: latheG73Pattern,
+  },
+  {
+    machine: 'lathe',
     id: 'L11-lathe-errors',
     category: 'error',
     title: '선반 오류 찾기',
@@ -270,6 +280,14 @@ export const SAMPLES: readonly Sample[] = [
     title: 'G72 · G32 오류 찾기',
     description: '단면 황삭의 첫 블록과, 나사를 깎기 전 주축 지령을 확인하세요.',
     source: latheG72G32Errors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L16-g73-errors',
+    category: 'error',
+    title: 'G73 오류 찾기',
+    description: 'G73 이 실행되지 않습니다. 첫 블록에 무엇이 빠졌을까요?',
+    source: latheG73Errors,
   },
   {
     machine: 'lathe',

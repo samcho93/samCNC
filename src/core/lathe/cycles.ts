@@ -150,3 +150,45 @@ export function roughTurnTypeI(start: RZ, contour: readonly ContourSeg[], p: Rou
   moves.push({ kind: 'rapid', to: start });
   return { moves };
 }
+
+export interface PatternParams {
+  /** 첫 회의 X 도피량 Δi (반경), Z 도피량 Δk */
+  reliefR: number;
+  reliefZ: number;
+  /** 반복 횟수 d (1 이상) */
+  count: number;
+  /** 정삭 여유: X 는 반경값 (Δu/2), Z */
+  allowR: number;
+  allowZ: number;
+}
+
+export type PatternError = 'empty' | 'count';
+
+/**
+ * G73 형상 반복: 형상(A′ → B)을 (Δi + Δu/2, Δk + Δw) 만큼 옮긴 곳부터 d 번에 나누어 (Δu/2, Δw) 까지 다가가며
+ * 형상 그대로 깎는다. 매번 A 에서 옮긴 A′ 로 급속 이동하고, 끝나면 바깥으로 빠져 A 로 돌아간다.
+ * 형상의 단조 조건이 없어 오목한 형상도 깎을 수 있다.
+ */
+export function patternRepeat(start: RZ, contour: readonly ContourSeg[], p: PatternParams): { moves: CycleMove[]; error?: PatternError } {
+  if (contour.length === 0) return { moves: [], error: 'empty' };
+  const d = Math.round(p.count);
+  if (!(d >= 1)) return { moves: [], error: 'count' };
+  const moves: CycleMove[] = [];
+  for (let k = 1; k <= d; k++) {
+    // 남은 도피량: 첫 회 Δi, 마지막 회 0
+    const t = d === 1 ? 0 : (d - k) / (d - 1);
+    const dr = p.allowR + p.reliefR * t;
+    const dz = p.allowZ + p.reliefZ * t;
+    const path = shiftContour(contour, dr, dz);
+    const first = path[0];
+    if (!first) break;
+    moves.push({ kind: 'rapid', to: first.from });
+    for (const s of path) {
+      moves.push(s.kind === 'line' ? { kind: 'linear', to: s.to } : { kind: 'arc', to: s.to, center: s.center, clockwise: s.clockwise });
+    }
+    const end = path.at(-1)?.to ?? first.from;
+    if (end.r < start.r - LENGTH_EPSILON) moves.push({ kind: 'rapid', to: { r: start.r, z: end.z } });
+    moves.push({ kind: 'rapid', to: start });
+  }
+  return { moves };
+}

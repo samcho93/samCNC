@@ -38,6 +38,8 @@ export interface LatheState {
   nose: { side: 'left' | 'right' | undefined; pending: 'start' | 'cancel' | undefined };
   /** G71 두 줄 형식 첫 블록 값: 절입량 Δd (반경), 후퇴량 e */
   rough: { depth: number | undefined; retract: number };
+  /** G73 두 줄 형식 첫 블록 값: 도피량 Δi (반경)·Δk, 반복 횟수 d */
+  pattern: { reliefR: number; reliefZ: number; count: number | undefined };
   /** G76 두 줄 형식 첫 블록 값: 정삭 횟수 m, 모따기 r (리드의 0.1 배 단위), 날 각도 a, 최소 절입량, 정삭 여유 */
   thread: { finish: number; chamferTenths: number; angleDeg: number; minCut: number; allowance: number };
   /** G75 두 줄 형식 첫 블록 값: 후퇴량 e */
@@ -79,6 +81,7 @@ export function initialLatheState(setup: LatheSetup): LatheState {
     toolOffset: vec(0, 0, 0),
     nose: { side: undefined, pending: undefined },
     rough: { depth: undefined, retract: DEFAULT_ROUGH_RETRACT_MM },
+    pattern: { reliefR: 0, reliefZ: 0, count: undefined },
     thread: { ...DEFAULT_THREAD },
     groove: { retract: DEFAULT_ROUGH_RETRACT_MM },
     programmed: vec(0, 0, 0),
@@ -95,6 +98,7 @@ export function cloneLatheState(s: LatheState): LatheState {
     toolOffset: copy(s.toolOffset),
     nose: { ...s.nose },
     rough: { ...s.rough },
+    pattern: { ...s.pattern },
     thread: { ...s.thread },
     groove: { ...s.groove },
     programmed: copy(s.programmed),

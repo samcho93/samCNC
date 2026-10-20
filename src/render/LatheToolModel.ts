@@ -13,6 +13,8 @@ const HOLDER_SECTION_MM = 16;
 const HOLDER_LENGTH_MM = 60;
 const MIN_NOSE_DRAW_MM = 0.3;
 const DEG_TO_RAD = Math.PI / 180;
+const DEFAULT_INSERT_HALF_DEG = 30;
+const PROFILE_INSERT_HALF_DEG = 17.5;
 
 export class LatheToolModel {
   readonly object = new THREE.Group();
@@ -71,8 +73,9 @@ function turning(t: LatheToolDef): THREE.Mesh[] {
   const insertMat = new THREE.MeshLambertMaterial({ color: THEME.toolFlute, side: THREE.DoubleSide });
   const holderMat = new THREE.MeshLambertMaterial({ color: THEME.holder });
 
-  // 인서트: 인선 중심에서 몸통 방향 ±30° 로 벌어진 삼각형 (선반 x-z 평면, y 두께 얇게)
-  const spread = 30 * DEG_TO_RAD;
+  // 인서트: 인선 중심에서 몸통 방향으로 벌어진 삼각형 (선반 x-z 평면, y 두께 얇게).
+  // 부절삭날 여유각이 있는 프로파일 바이트는 좁은 35° 인서트로 그린다
+  const spread = (t.endClearanceDeg ? PROFILE_INSERT_HALF_DEG : DEFAULT_INSERT_HALF_DEG) * DEG_TO_RAD;
   const rot = (a: number): [number, number] => [br * Math.cos(a) - bz * Math.sin(a), br * Math.sin(a) + bz * Math.cos(a)];
   const [r1, z1] = rot(spread);
   const [r2, z2] = rot(-spread);

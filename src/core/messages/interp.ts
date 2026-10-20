@@ -28,6 +28,7 @@ export const InterpCode = {
   CycleDepthMissing: 'E-INT-022',
   ThreadGrooveInner: 'E-INT-023',
   ThreadValueMissing: 'E-INT-024',
+  PatternCountMissing: 'E-INT-025',
 } as const;
 
 export type InterpCodeValue = (typeof InterpCode)[keyof typeof InterpCode];
@@ -134,6 +135,11 @@ const INTERP_MESSAGES: Record<InterpCodeValue, MessageDef> = {
     severity: 'error',
     message: '{code}: 시작점이 가공 위치보다 안쪽(내경 가공)입니다. 내경 나사·홈은 아직 지원하지 않습니다.',
     hint: '외경 가공은 시작점 X 를 나사산·소재 지름보다 크게 하세요.',
+  },
+  [InterpCode.PatternCountMissing]: {
+    severity: 'error',
+    message: 'G73 반복 횟수가 없어(또는 1 보다 작아) 실행하지 않습니다.',
+    hint: '두 줄 형식이면 앞 블록에 G73 U(X 도피량) W(Z 도피량) R(횟수), 한 줄 형식이면 D(횟수)를 쓰세요. 예: G73 U16. W0. R8',
   },
   [InterpCode.ThreadValueMissing]: {
     severity: 'error',

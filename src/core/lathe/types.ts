@@ -58,6 +58,11 @@ export interface LatheToolDef {
   width?: number;
   /** 나사 바이트 날 각도 [deg] (threading 만, 기본 60°) */
   threadAngleDeg?: number;
+  /**
+   * 외경 바이트 부절삭날(몸통 쪽 날)의 여유각 [deg] (turning 만). 없으면 0 = 평평한 바닥 날.
+   * 클수록 내려가는 경사(오목 형상)를 깎을 수 있다. 예: 35° 인서트 + 93° 홀더 ≈ 52°
+   */
+  endClearanceDeg?: number;
 }
 
 /** 봉재와 척 (작업 좌표계 G54 기준: 소재 끝면 Z0, 주축 중심선 X0) */

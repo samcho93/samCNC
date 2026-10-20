@@ -53,6 +53,7 @@ export const CheckCode = {
   CycleValueMissing: 'E-CHK-612',
   ThreadWithCss: 'W-CHK-613',
   ThreadHeightOdd: 'W-CHK-614',
+  PatternCountMissing: 'E-CHK-615',
 } as const;
 
 export type CheckCodeValue = (typeof CheckCode)[keyof typeof CheckCode];
@@ -107,6 +108,11 @@ const CHECK_MESSAGES: Record<CheckCodeValue, MessageDef> = {
     severity: 'error',
     message: '{code}에 {what}이(가) 없습니다.',
     hint: '{example}',
+  },
+  [CheckCode.PatternCountMissing]: {
+    severity: 'error',
+    message: 'G73 반복 횟수가 없습니다.',
+    hint: '두 줄 형식: 앞 블록에 G73 U16. W0. R8 (U·W = 첫 회 도피량, R = 횟수, 소수점 없이). 한 줄 형식: D8.',
   },
   [CheckCode.ThreadWithCss]: {
     severity: 'warning',

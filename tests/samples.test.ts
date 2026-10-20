@@ -245,6 +245,20 @@ describe('선반 나사 축 예제 (G71·G70 → G75 → G76)', () => {
     expect(codes).toEqual(expect.arrayContaining(['E-CHK-609', 'W-CHK-613']));
   });
 
+  it('L10-g73-pattern: 진단·충돌 없음, 오목 R13 바닥 반경 약 7.25, Ø20, Ø40', () => {
+    const r = analyzeLathe('L10-g73-pattern');
+    expect(r.diagnostics).toEqual([]);
+    expect(r.sim.collisions).toEqual([]);
+    expect(radiusAt(r, -18)).toBeCloseTo(7.247, 1);
+    expect(radiusAt(r, -6)).toBeCloseTo(10, 2);
+    expect(radiusAt(r, -38)).toBeCloseTo(20, 2);
+  });
+
+  it('L16-g73-errors: 반복 횟수 R 없음', () => {
+    const codes = analyzeLathe('L16-g73-errors').diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['E-CHK-615', 'E-INT-025']));
+  });
+
   it('L14-thread-errors: G96 상태 나사, 나사산 높이 이상, 첫 절입량 Q 없음', () => {
     const codes = analyzeLathe('L14-thread-errors').diagnostics.map((d) => d.code);
     expect(codes).toEqual(expect.arrayContaining(['W-CHK-613', 'W-CHK-614', 'E-CHK-612']));

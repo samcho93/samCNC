@@ -38,6 +38,7 @@ const LATHE_G: ReadonlyArray<readonly [number, LatheGroupValue]> = [
   [70, LatheGroup.NonModal],
   [71, LatheGroup.NonModal],
   [72, LatheGroup.NonModal],
+  [73, LatheGroup.NonModal],
   [75, LatheGroup.NonModal],
   [76, LatheGroup.NonModal],
   [54, LatheGroup.WorkCoord],
@@ -53,7 +54,7 @@ const LATHE_G: ReadonlyArray<readonly [number, LatheGroupValue]> = [
 ];
 
 /** 선반 문법이지만 이 단계에서는 아직 시뮬레이션하지 않는 코드 (다음 단계에서 지원 예정) */
-export const LATHE_PLANNED_G: ReadonlySet<number> = new Set([73, 74, 90, 92, 94]);
+export const LATHE_PLANNED_G: ReadonlySet<number> = new Set([74, 90, 92, 94]);
 
 export const LATHE_M_CODES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5, 8, 9, 30, 98, 99]);
 
@@ -69,7 +70,7 @@ export const LATHE_ADDRESSES: ReadonlySet<string> = new Set([
 export const LATHE_LENGTH_ADDRESSES: ReadonlySet<string> = new Set(['X', 'Z', 'U', 'W', 'I', 'K', 'R']);
 
 /** 복합 반복 사이클 (U·W·R·D 가 이동이 아니라 사이클 값) */
-export const LATHE_CYCLE_G: ReadonlySet<number> = new Set([70, 71, 72, 75, 76]);
+export const LATHE_CYCLE_G: ReadonlySet<number> = new Set([70, 71, 72, 73, 75, 76]);
 
 export function latheGroup(g: number): LatheGroupValue | undefined {
   for (const [code, group] of LATHE_G) if (Math.abs(code - g) < CODE_NUMBER_EPSILON) return group;
