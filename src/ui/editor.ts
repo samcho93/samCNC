@@ -1,0 +1,127 @@
+/**
+ * NC 에디터: textarea + 줄 번호 + 현재 줄 강조 + 진단 표시.
+ * 단순함을 위해 문법 색칠은 하지 않는다 (저사양 PC 고려).
+ */
+
+import type { Diagnostic, Severity } from '../core/types';
+
+export class NcEditor {
+  /** 커서가 있는 줄이 바뀌면 호출 (1부터) */
+  onLineSelect: (line: number) => void = () => undefined;
+  onChange: (text: string) => void = () => undefined;
+
+  readonly textarea: HTMLTextAreaElement;
+  private readonly gutter: HTMLDivElement;
+  private readonly lineMark: HTMLDivElement;
+  private markers = new Map<number, Severity>();
+  private currentLine = 0;
+
+  constructor(container: HTMLElement) {
+    container.classList.add('editor');
+    this.gutter = el('div', 'editor-gutter');
+    const body = el('div', 'editor-body');
+    this.lineMark = el('div', 'editor-line-mark');
+    this.textarea = document.createElement('textarea');
+    this.textarea.className = 'editor-text';
+    this.textarea.spellcheck = false;
+    this.textarea.wrap = 'off';
+    this.textarea.setAttribute('autocapitalize', 'characters');
+    body.append(this.lineMark, this.textarea);
+    container.append(this.gutter, body);
+
+    this.textarea.addEventListener('input', () => {
+      this.renderGutter();
+      this.onChange(this.textarea.value);
+      this.updateCursorLine();
+    });
+    this.textarea.addEventListener('scroll', () => {
+      this.gutter.scrollTop = this.textarea.scrollTop;
+      this.positionLineMark();
+    });
+    for (const ev of ['click', 'keyup', 'select'] as const) {
+      this.textarea.addEventListener(ev, () => this.updateCursorLine());
+    }
+  }
+
+  get value(): string {
+    return this.textarea.value;
+  }
+
+  set value(text: string) {
+    this.textarea.value = text;
+    this.renderGutter();
+  }
+
+  /** 줄 번호 옆에 진단 표시 (줄마다 가장 심각한 것) */
+  setDiagnostics(diags: readonly Diagnostic[]): void {
+    const rank: Record<Severity, number> = { error: 3, warning: 2, info: 1 };
+    this.markers = new Map();
+    for (const d of diags) {
+      const cur = this.markers.get(d.line);
+      if (!cur || rank[d.severity] > rank[cur]) this.markers.set(d.line, d.severity);
+    }
+    this.renderGutter();
+  }
+
+  /** 줄을 선택하고 보이게 스크롤한다 (경로 클릭 → 에디터) */
+  selectLine(line: number): void {
+    const lines = this.textarea.value.split('\n');
+    let start = 0;
+    for (let i = 0; i < line - 1 && i < lines.length; i++) start += (lines[i]?.length ?? 0) + 1;
+    const end = start + (lines[line - 1]?.length ?? 0);
+    this.textarea.focus({ preventScroll: true });
+    this.textarea.setSelectionRange(start, end);
+    const lh = this.lineHeight();
+    const top = (line - 1) * lh;
+    const view = this.textarea.clientHeight;
+    if (top < this.textarea.scrollTop || top + lh > this.textarea.scrollTop + view) {
+      this.textarea.scrollTop = Math.max(0, top - view / 3);
+    }
+    this.setCurrentLine(line, false);
+  }
+
+  private updateCursorLine(): void {
+    const before = this.textarea.value.slice(0, this.textarea.selectionStart);
+    this.setCurrentLine(before.split('\n').length, true);
+  }
+
+  private setCurrentLine(line: number, notify: boolean): void {
+    const changed = line !== this.currentLine;
+    this.currentLine = line;
+    this.positionLineMark();
+    this.renderGutter();
+    if (changed && notify) this.onLineSelect(line);
+  }
+
+  private positionLineMark(): void {
+    const lh = this.lineHeight();
+    this.lineMark.style.height = `${lh}px`;
+    this.lineMark.style.transform = `translateY(${(this.currentLine - 1) * lh - this.textarea.scrollTop}px)`;
+    this.lineMark.style.display = this.currentLine > 0 ? 'block' : 'none';
+  }
+
+  private lineHeight(): number {
+    return parseFloat(getComputedStyle(this.textarea).lineHeight) || 20;
+  }
+
+  private renderGutter(): void {
+    const count = this.textarea.value.split('\n').length;
+    const frag = document.createDocumentFragment();
+    for (let i = 1; i <= count; i++) {
+      const row = el('div', 'gutter-row');
+      const sev = this.markers.get(i);
+      if (sev) row.classList.add(`gutter-${sev}`);
+      if (i === this.currentLine) row.classList.add('gutter-current');
+      row.textContent = String(i);
+      frag.append(row);
+    }
+    this.gutter.replaceChildren(frag);
+    this.gutter.scrollTop = this.textarea.scrollTop;
+  }
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = className;
+  return e;
+}

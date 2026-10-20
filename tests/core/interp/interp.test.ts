@@ -166,7 +166,7 @@ describe('이벤트와 시간', () => {
 
   it('이동에 현재 공구·주축·절삭유 상태를 붙인다', () => {
     const r = run('T02 M06\nS800 M03\nM08\nG01 X10. F100\nM30');
-    expect(motions(r)[0]?.ctx).toEqual({ tool: 2, lengthOffsetNumber: 0, spindleRpm: 800, spindleDir: 'cw', coolant: true });
+    expect(motions(r)[0]?.ctx).toEqual({ tool: 2, lengthOffsetNumber: 0, lengthOffset: 0, spindleRpm: 800, spindleDir: 'cw', coolant: true });
   });
 
   it('G04 정지 시간 (P 밀리초, X 초)', () => {

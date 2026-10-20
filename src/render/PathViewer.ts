@@ -1,0 +1,236 @@
+/**
+ * 공구 경로 3D 뷰어 (Three.js). Z 축이 위쪽인 기계 좌표계로 그린다.
+ * - 급속 이동: 점선, 절삭 이동: 실선
+ * - 선택한 블록의 이동은 강조 색으로 겹쳐 그린다
+ * - 경로를 클릭하면 onPick(블록 인덱스) 을 부른다
+ */
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { Motion } from '../core/interp/types';
+import { buildPathData, motionPolyline, motionsOfBlock, type PathData } from './pathData';
+import { THEME } from './theme';
+
+/** 클릭 판정 거리 [화면 px] */
+const PICK_RADIUS_PX = 6;
+/** 클릭과 드래그(화면 회전)를 구분하는 이동 거리 [px] */
+const CLICK_MOVE_TOLERANCE_PX = 4;
+/** 점선 길이 [mm] */
+const DASH_MM = 2;
+const GAP_MM = 1.5;
+/** 화면 맞춤 여유 배율 */
+const FIT_MARGIN = 1.3;
+/** 경로가 없을 때 기본으로 보여줄 크기 [mm] */
+const DEFAULT_VIEW_SIZE_MM = 100;
+
+export type ViewDirection = 'iso' | 'top' | 'front' | 'right';
+
+export class PathViewer {
+  onPick: (blockIndex: number) => void = () => undefined;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.OrthographicCamera;
+  private readonly controls: OrbitControls;
+  private readonly pathGroup = new THREE.Group();
+  private readonly highlightGroup = new THREE.Group();
+  private readonly grid: THREE.GridHelper;
+  private readonly raycaster = new THREE.Raycaster();
+  private data: PathData | undefined;
+  private motions: readonly Motion[] = [];
+  private rapidLines: THREE.LineSegments | undefined;
+  private cutLines: THREE.LineSegments | undefined;
+  private frameRequested = false;
+  private readonly resizeObserver: ResizeObserver;
+  private pointerDown: { x: number; y: number } | undefined;
+  private viewSize = DEFAULT_VIEW_SIZE_MM;
+  private readonly workOrigin = new THREE.Group();
+
+  constructor(private readonly container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setClearColor(THEME.background);
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000);
+    this.camera.up.set(0, 0, 1);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = false;
+    this.controls.addEventListener('change', () => this.requestRender());
+
+    this.grid = new THREE.GridHelper(DEFAULT_VIEW_SIZE_MM * 2, 20, THEME.gridMajor, THEME.grid);
+    this.grid.rotation.x = Math.PI / 2; // XY 평면에 눕힌다
+    this.workOrigin.add(this.grid, new THREE.AxesHelper(20));
+    this.scene.add(this.workOrigin, this.pathGroup, this.highlightGroup);
+
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e) => (this.pointerDown = { x: e.clientX, y: e.clientY }));
+    el.addEventListener('pointerup', (e) => this.handleClick(e));
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.setView('iso');
+  }
+
+  /** 새 경로를 그린다. (프로그램을 다시 실행했을 때만 부른다. 매 프레임 재계산하지 않는다.) */
+  setMotions(motions: readonly Motion[]): void {
+    this.motions = motions;
+    this.data = buildPathData(motions);
+    disposeChildren(this.pathGroup);
+    disposeChildren(this.highlightGroup);
+
+    this.rapidLines = makeLines(this.data.rapid, true, THEME.rapid);
+    this.cutLines = makeLines(this.data.cut, false, THEME.cut);
+    this.pathGroup.add(this.rapidLines, this.cutLines);
+    this.requestRender();
+  }
+
+  /** 격자와 좌표축을 작업 좌표계 원점(기계 좌표)에 놓는다 */
+  setWorkOrigin(x: number, y: number, z: number): void {
+    this.workOrigin.position.set(x, y, z);
+    this.requestRender();
+  }
+
+  /** 블록의 이동을 강조한다. undefined 면 강조 해제. */
+  highlightBlock(blockIndex: number | undefined): void {
+    disposeChildren(this.highlightGroup);
+    if (blockIndex !== undefined && this.data) {
+      const pts: number[] = [];
+      for (const i of motionsOfBlock(this.data, blockIndex)) {
+        const m = this.motions[i];
+        if (!m) continue;
+        const poly = motionPolyline(m);
+        for (let k = 0; k + 1 < poly.length; k++) {
+          const p = poly[k];
+          const q = poly[k + 1];
+          if (p && q) pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+        }
+      }
+      if (pts.length > 0) {
+        const lines = makeLines(new Float32Array(pts), false, THEME.highlight);
+        const mat = lines.material as THREE.LineBasicMaterial;
+        mat.depthTest = false; // 다른 경로에 가려지지 않게
+        lines.renderOrder = 1;
+        this.highlightGroup.add(lines);
+      }
+    }
+    this.requestRender();
+  }
+
+  /** 경로 전체가 보이도록 맞춘다 */
+  fit(): void {
+    const b = this.data?.bounds;
+    const center = b
+      ? new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2)
+      : new THREE.Vector3();
+    const size = b ? Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, 1) : DEFAULT_VIEW_SIZE_MM;
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(dir, size * 4);
+    this.camera.zoom = 1;
+    this.viewSize = size * FIT_MARGIN;
+    this.updateProjection();
+    this.controls.update();
+    this.requestRender();
+  }
+
+  setView(view: ViewDirection): void {
+    const dirs: Record<ViewDirection, THREE.Vector3> = {
+      iso: new THREE.Vector3(1, -1, 1),
+      top: new THREE.Vector3(0, -0.0001, 1),
+      front: new THREE.Vector3(0, -1, 0),
+      right: new THREE.Vector3(1, 0, 0),
+    };
+    this.camera.position.copy(this.controls.target).add(dirs[view].normalize());
+    this.fit();
+  }
+
+  dispose(): void {
+    this.resizeObserver.disconnect();
+    this.controls.dispose();
+    disposeChildren(this.pathGroup);
+    disposeChildren(this.highlightGroup);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  private updateProjection(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const aspect = w / h;
+    const half = this.viewSize / 2;
+    this.camera.left = -half * aspect;
+    this.camera.right = half * aspect;
+    this.camera.top = half;
+    this.camera.bottom = -half;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.updateProjection();
+    this.requestRender();
+  }
+
+  /** 변화가 있을 때만 그린다 (저사양 PC 고려: 연속 렌더 루프 없음) */
+  private requestRender(): void {
+    if (this.frameRequested) return;
+    this.frameRequested = true;
+    requestAnimationFrame(() => {
+      this.frameRequested = false;
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  private handleClick(e: PointerEvent): void {
+    const down = this.pointerDown;
+    this.pointerDown = undefined;
+    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_MOVE_TOLERANCE_PX) return;
+    if (!this.data) return;
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    // 화면 px → 월드 거리 (직교 카메라)
+    const worldPerPx = (this.camera.top - this.camera.bottom) / this.camera.zoom / rect.height;
+    this.raycaster.params.Line = { threshold: PICK_RADIUS_PX * worldPerPx };
+    this.raycaster.setFromCamera(ndc, this.camera);
+
+    const targets = [this.cutLines, this.rapidLines].filter((o): o is THREE.LineSegments => o !== undefined);
+    const hit = this.raycaster.intersectObjects(targets, false)[0];
+    if (!hit || hit.index === undefined) return;
+    const owners = hit.object === this.cutLines ? this.data.cutOwner : this.data.rapidOwner;
+    const motionIndex = owners[Math.floor(hit.index / 2)];
+    if (motionIndex === undefined) return;
+    const blockIndex = this.data.motionBlock[motionIndex];
+    if (blockIndex !== undefined) this.onPick(blockIndex);
+  }
+}
+
+function makeLines(positions: Float32Array, dashed: boolean, color: number): THREE.LineSegments {
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const material = dashed
+    ? new THREE.LineDashedMaterial({ color, dashSize: DASH_MM, gapSize: GAP_MM })
+    : new THREE.LineBasicMaterial({ color });
+  const lines = new THREE.LineSegments(geom, material);
+  if (dashed) lines.computeLineDistances();
+  return lines;
+}
+
+function disposeChildren(group: THREE.Group): void {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    if (child instanceof THREE.LineSegments) {
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+    }
+  }
+}

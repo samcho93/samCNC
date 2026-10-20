@@ -53,8 +53,10 @@ export type SpindleDir = 'cw' | 'ccw' | 'off';
 export interface MotionContext {
   /** 현재 공구 번호 (M06 으로 장착된 공구, 없으면 0) */
   tool: number;
-  /** 적용 중인 공구 길이 보정 번호 H (없으면 0) */
+  /** 모달 공구 길이 보정 번호 H (없으면 0) */
   lengthOffsetNumber: number;
+  /** 적용 중인 공구 길이 보정값 [mm] (G49 면 0). 기계 Z - 이 값 = 컨트롤러가 보는 공구 끝 Z */
+  lengthOffset: number;
   spindleRpm: number;
   spindleDir: SpindleDir;
   coolant: boolean;

@@ -1,0 +1,216 @@
+/**
+ * 1단계 NC 에디터 화면: 에디터 + 검사 결과 + 공구 경로 뷰어.
+ * 블록 ↔ 경로 양방향 연결: 에디터 줄 선택 → 경로 강조, 경로 클릭 → 에디터 줄 선택.
+ */
+
+import { checkProgram, type CheckResult } from '../core/check';
+import { defaultSetup, interpret, isMotion, type MachineSetup } from '../core/interp';
+import { CheckCode, InterpCode } from '../core/messages';
+import type { Diagnostic } from '../core/types';
+import { PathViewer, type ViewDirection } from '../render/PathViewer';
+import { NcEditor } from './editor';
+import { SAMPLE_PROGRAM } from './sample';
+import { STRINGS } from './strings';
+
+/** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
+const RECHECK_DELAY_MS = 400;
+const STORAGE_KEY = 'vcnc.editor.program';
+
+/**
+ * 가상 컨트롤러 모드(1단계 7번)가 생기기 전까지 쓰는 시연용 설정.
+ * 작업 원점은 기계 원점에서 X-250 Y-150 Z-400 위치, 공구 길이 H1=100 H2=120, 반경 D1=5
+ */
+function demoSetup(): MachineSetup {
+  const s = defaultSetup();
+  s.workOffsets.G54 = { x: -250, y: -150, z: -400 };
+  s.lengthOffsets = { 1: 100, 2: 120 };
+  s.radiusOffsets = { 1: 5 };
+  return s;
+}
+
+export function mountApp(root: HTMLElement): void {
+  const setup = demoSetup();
+  root.innerHTML = '';
+  root.className = 'app';
+
+  // 머리글
+  const header = h('header', 'app-header');
+  const title = h('div', 'app-title');
+  title.append(text('h1', STRINGS.appTitle), text('span', STRINGS.appSubtitle, 'app-subtitle'));
+  const infoBtn = button(STRINGS.infoButton, () => dialog.showModal());
+  header.append(title, infoBtn);
+
+  // 왼쪽: 에디터 + 검사 결과
+  const left = h('section', 'panel panel-left');
+  const editorHost = h('div', 'editor-host');
+  const diagList = h('ul', 'diag-list');
+  const summary = h('div', 'summary');
+  left.append(text('h2', STRINGS.editorTitle), editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
+
+  // 오른쪽: 경로 뷰어
+  const right = h('section', 'panel panel-right');
+  const toolbar = h('div', 'toolbar');
+  const viewHost = h('div', 'view-host');
+  const status = h('div', 'status');
+  const legend = h('div', 'legend');
+  legend.append(
+    legendItem('legend-rapid', STRINGS.legendRapid),
+    legendItem('legend-cut', STRINGS.legendCut),
+    legendItem('legend-highlight', STRINGS.legendHighlight),
+  );
+  right.append(text('h2', STRINGS.viewTitle), toolbar, viewHost, legend, status, text('p', STRINGS.pathHint, 'hint'));
+
+  const main = h('main', 'app-main');
+  main.append(left, right);
+
+  const dialog = buildInfoDialog();
+  root.append(header, main, dialog);
+
+  // 부품 연결
+  const editor = new NcEditor(editorHost);
+  editor.value = loadProgram();
+
+  let viewer: PathViewer | undefined;
+  try {
+    viewer = new PathViewer(viewHost);
+    const w = setup.workOffsets.G54;
+    viewer.setWorkOrigin(w.x, w.y, w.z);
+  } catch {
+    viewHost.append(text('p', STRINGS.webglUnavailable, 'hint'));
+  }
+
+  const views: [ViewDirection, string][] = [
+    ['iso', STRINGS.viewIso],
+    ['top', STRINGS.viewTop],
+    ['front', STRINGS.viewFront],
+    ['right', STRINGS.viewRight],
+  ];
+  for (const [dir, label] of views) toolbar.append(button(label, () => viewer?.setView(dir)));
+  toolbar.append(button(STRINGS.viewFit, () => viewer?.fit()));
+
+  let result: CheckResult | undefined;
+  let firstRun = true;
+
+  const selectLine = (line: number): void => {
+    const blockIndex = result?.parse.blocks.findIndex((b) => b.line === line) ?? -1;
+    viewer?.highlightBlock(blockIndex >= 0 ? blockIndex : undefined);
+    const block = result?.parse.blocks[blockIndex];
+    status.textContent = block ? STRINGS.selectedBlock(block.line, block.text) : STRINGS.noSelection;
+  };
+
+  const runProgram = (): void => {
+    result = checkProgram(editor.value);
+    const run = interpret(result.parse, setup);
+    // 프로그램 끝 누락은 문법 검사(W-CHK-506)가 이미 알려 주면 실행 단계 경고(W-INT-005)는 생략한다
+    const endReported = result.diagnostics.some((d) => d.code === CheckCode.ProgramEndMissing);
+    const runDiags = run.diagnostics.filter((d) => !(endReported && d.code === InterpCode.ProgramEndNotReached));
+    const diags = [...result.diagnostics, ...runDiags].sort((a, b) => a.line - b.line);
+    editor.setDiagnostics(diags);
+    renderDiagnostics(diagList, diags, (line) => {
+      editor.selectLine(line);
+      selectLine(line);
+    });
+    const errors = diags.filter((d) => d.severity === 'error').length;
+    const warnings = diags.filter((d) => d.severity === 'warning').length;
+    const motions = run.timeline.filter(isMotion);
+    summary.textContent = `${STRINGS.parseSummary(result.parse.blocks.length, errors, warnings)} · ${STRINGS.interpSummary(motions.length, run.totalTimeSec)}`;
+    viewer?.setMotions(motions);
+    if (firstRun) viewer?.fit();
+    firstRun = false;
+    status.textContent = STRINGS.noSelection;
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  editor.onChange = (value) => {
+    saveProgram(value);
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(runProgram, RECHECK_DELAY_MS);
+  };
+  editor.onLineSelect = selectLine;
+  if (viewer) {
+    viewer.onPick = (blockIndex) => {
+      const block = result?.parse.blocks[blockIndex];
+      if (!block) return;
+      editor.selectLine(block.line);
+      selectLine(block.line);
+    };
+  }
+
+  runProgram();
+}
+
+function renderDiagnostics(list: HTMLElement, diags: readonly Diagnostic[], onSelect: (line: number) => void): void {
+  list.replaceChildren();
+  if (diags.length === 0) {
+    list.append(text('li', STRINGS.noDiagnostics, 'diag-empty'));
+    return;
+  }
+  for (const d of diags) {
+    const li = h('li', `diag diag-${d.severity}`);
+    const head = h('div', 'diag-head');
+    head.append(
+      text('span', STRINGS.severity[d.severity], 'diag-sev'),
+      text('span', STRINGS.diagnosticLine(d.line, d.blockNumber), 'diag-line'),
+      text('code', d.code, 'diag-code'),
+    );
+    li.append(head, text('div', d.message, 'diag-msg'));
+    if (d.hint) li.append(text('div', d.hint, 'diag-hint'));
+    li.tabIndex = 0;
+    li.addEventListener('click', () => onSelect(d.line));
+    li.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') onSelect(d.line);
+    });
+    list.append(li);
+  }
+}
+
+function buildInfoDialog(): HTMLDialogElement {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'info-dialog';
+  dialog.append(text('h2', STRINGS.infoTitle), text('p', STRINGS.safetyNotice, 'safety'));
+  for (const p of STRINGS.infoBody) dialog.append(text('p', p));
+  const close = button(STRINGS.close, () => dialog.close());
+  dialog.append(close);
+  return dialog;
+}
+
+function loadProgram(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? SAMPLE_PROGRAM;
+  } catch {
+    return SAMPLE_PROGRAM;
+  }
+}
+
+function saveProgram(value: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, value);
+  } catch {
+    // 저장소를 쓸 수 없어도 동작에는 문제 없다
+  }
+}
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = className;
+  return e;
+}
+
+function text<K extends keyof HTMLElementTagNameMap>(tag: K, content: string, className = ''): HTMLElementTagNameMap[K] {
+  const e = h(tag, className);
+  e.textContent = content;
+  return e;
+}
+
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = text('button', label, 'btn');
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function legendItem(swatchClass: string, label: string): HTMLElement {
+  const item = h('span', 'legend-item');
+  item.append(h('span', `legend-swatch ${swatchClass}`), document.createTextNode(label));
+  return item;
+}

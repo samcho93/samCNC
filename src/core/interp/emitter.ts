@@ -45,6 +45,7 @@ export class Emitter {
     return {
       tool: s.tool,
       lengthOffsetNumber: s.lengthOffsetNumber,
+      lengthOffset: s.lengthOffset,
       spindleRpm: s.spindleRpm,
       spindleDir: s.spindleDir,
       coolant: s.coolant,
