@@ -17,11 +17,19 @@ import rapidCrash from './21-rapid-crash.nc?raw';
 import rapidSideways from './22-rapid-sideways.nc?raw';
 import missingG43 from './23-missing-g43.nc?raw';
 import travelLimit from './24-travel-limit.nc?raw';
+import latheStepShaft from './lathe/L01-step-shaft.nc?raw';
+import latheTaperArc from './lathe/L02-taper-arc.nc?raw';
+import latheCenterDrill from './lathe/L03-center-drill.nc?raw';
+import latheErrors from './lathe/L11-lathe-errors.nc?raw';
+import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
+import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
 
 export type SampleCategory = 'normal' | 'error' | 'crash';
+export type SampleMachine = 'mill' | 'lathe';
 
 export interface Sample {
   id: string;
+  machine: SampleMachine;
   category: SampleCategory;
   /** 목록에 보이는 이름 */
   title: string;
@@ -38,6 +46,7 @@ export const SAMPLE_CATEGORIES: Record<SampleCategory, string> = {
 
 export const SAMPLES: readonly Sample[] = [
   {
+    machine: 'mill',
     id: '01-face-milling',
     category: 'normal',
     title: '면 가공 (서브프로그램 반복)',
@@ -45,6 +54,7 @@ export const SAMPLES: readonly Sample[] = [
     source: faceMilling,
   },
   {
+    machine: 'mill',
     id: '02-contour',
     category: 'normal',
     title: '윤곽 가공 + 드릴',
@@ -52,6 +62,7 @@ export const SAMPLES: readonly Sample[] = [
     source: contour,
   },
   {
+    machine: 'mill',
     id: '03-rect-pocket',
     category: 'normal',
     title: '사각 포켓 30×20 깊이 5',
@@ -59,6 +70,7 @@ export const SAMPLES: readonly Sample[] = [
     source: rectPocket,
   },
   {
+    machine: 'mill',
     id: '04-drilling',
     category: 'normal',
     title: '고정 사이클 (G81 · G73 · G83)',
@@ -66,6 +78,7 @@ export const SAMPLES: readonly Sample[] = [
     source: drilling,
   },
   {
+    machine: 'mill',
     id: '05-rotation-subprogram',
     category: 'normal',
     title: '좌표 회전으로 십자 홈',
@@ -73,6 +86,7 @@ export const SAMPLES: readonly Sample[] = [
     source: rotation,
   },
   {
+    machine: 'mill',
     id: '06-circle-pocket',
     category: 'normal',
     title: '원형 포켓 (나선 진입)',
@@ -80,6 +94,7 @@ export const SAMPLES: readonly Sample[] = [
     source: circlePocket,
   },
   {
+    machine: 'mill',
     id: '11-syntax-errors',
     category: 'error',
     title: '문법 오류 찾기',
@@ -87,6 +102,7 @@ export const SAMPLES: readonly Sample[] = [
     source: syntaxErrors,
   },
   {
+    machine: 'mill',
     id: '12-arc-errors',
     category: 'error',
     title: '원호 오류 찾기',
@@ -94,6 +110,7 @@ export const SAMPLES: readonly Sample[] = [
     source: arcErrors,
   },
   {
+    machine: 'mill',
     id: '13-cycle-errors',
     category: 'error',
     title: '고정 사이클·이송 오류 찾기',
@@ -101,6 +118,7 @@ export const SAMPLES: readonly Sample[] = [
     source: cycleErrors,
   },
   {
+    machine: 'mill',
     id: '21-rapid-crash',
     category: 'crash',
     title: '급속 이송 충돌 (1)',
@@ -108,6 +126,7 @@ export const SAMPLES: readonly Sample[] = [
     source: rapidCrash,
   },
   {
+    machine: 'mill',
     id: '22-rapid-sideways',
     category: 'crash',
     title: '급속 이송 충돌 (2)',
@@ -115,6 +134,7 @@ export const SAMPLES: readonly Sample[] = [
     source: rapidSideways,
   },
   {
+    machine: 'mill',
     id: '23-missing-g43',
     category: 'crash',
     title: '공구 길이 보정 누락',
@@ -122,16 +142,70 @@ export const SAMPLES: readonly Sample[] = [
     source: missingG43,
   },
   {
+    machine: 'mill',
     id: '24-travel-limit',
     category: 'crash',
     title: '이송 한계 초과',
     description: '기계가 움직일 수 있는 범위를 넘는 지령이 있습니다. 기계 좌표로 계산해 보세요.',
     source: travelLimit,
   },
+  {
+    machine: 'lathe',
+    id: 'L01-step-shaft',
+    category: 'normal',
+    title: '단차 축 (끝면 · 황삭 · 정삭)',
+    description: '끝면을 깎고, 황삭 공구로 여러 번 나누어 깎은 뒤, 정삭 공구와 인선 R 보정(G42)으로 마무리합니다.',
+    source: latheStepShaft,
+  },
+  {
+    machine: 'lathe',
+    id: 'L02-taper-arc',
+    category: 'normal',
+    title: '테이퍼 · 원호 정삭 (G42)',
+    description: '테이퍼와 볼록 원호(R5)를 인선 R 보정으로 정삭합니다. G42 를 지우고 실행해 단면을 비교해 보세요.',
+    source: latheTaperArc,
+  },
+  {
+    machine: 'lathe',
+    id: 'L03-center-drill',
+    category: 'normal',
+    title: '끝면 가공 + 센터 드릴',
+    description: '끝면을 깎은 뒤 공구를 바꿔 중심에 센터 드릴 구멍을 냅니다. G96 과 G97 을 비교해 보세요.',
+    source: latheCenterDrill,
+  },
+  {
+    machine: 'lathe',
+    id: 'L11-lathe-errors',
+    category: 'error',
+    title: '선반 오류 찾기',
+    description: '공구 지령, 주속 일정 제어, 원호 중심에 실수가 있습니다.',
+    source: latheErrors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L21-chuck-crash',
+    category: 'crash',
+    title: '척 충돌',
+    description: '소재가 척에서 얼마나 나와 있는지 확인하세요.',
+    source: latheChuckCrash,
+  },
+  {
+    machine: 'lathe',
+    id: 'L22-rapid-crash',
+    category: 'crash',
+    title: '선반 급속 이송 충돌',
+    description: '문법은 맞지만 실행하면 부딪힙니다. 어느 블록일까요?',
+    source: latheRapidCrash,
+  },
 ];
 
-/** 처음 열었을 때 보여줄 예제 */
+/** 처음 열었을 때 보여줄 예제 (기계별) */
 export const DEFAULT_SAMPLE_ID = '02-contour';
+export const DEFAULT_SAMPLE_IDS: Record<SampleMachine, string> = { mill: '02-contour', lathe: 'L01-step-shaft' };
+
+export function samplesFor(machine: SampleMachine): Sample[] {
+  return SAMPLES.filter((s) => s.machine === machine);
+}
 
 export function sampleById(id: string): Sample | undefined {
   return SAMPLES.find((s) => s.id === id);

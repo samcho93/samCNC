@@ -5,19 +5,19 @@
  */
 
 import { extractRect } from '../core/sim/mill/heightmap';
-import { MillSimulator } from '../core/sim/mill/simulator';
+import { createEngine, type SimEngine } from '../core/sim/engine';
 import type { FromWorker, ToWorker } from '../core/sim/protocol';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
-let sim: MillSimulator | undefined;
+let sim: SimEngine | undefined;
 let generation = -1;
 
 function post(msg: FromWorker, transfer: Transferable[] = []): void {
   ctx.postMessage(msg, transfer);
 }
 
-function finish(dirty: ReturnType<MillSimulator['cutTo']>): void {
+function finish(dirty: ReturnType<SimEngine['cutTo']>): void {
   if (!sim) return;
   if (dirty) {
     const data = extractRect(sim.map, dirty);
@@ -30,7 +30,7 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   if (msg.type === 'init') {
     generation = msg.generation;
-    sim = new MillSimulator(msg.motions, msg.machine, msg.sim);
+    sim = createEngine(msg.config, msg.motions);
     const m = sim.map;
     const heights = m.heights.slice();
     post(

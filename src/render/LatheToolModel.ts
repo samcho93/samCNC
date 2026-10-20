@@ -1,0 +1,103 @@
+/**
+ * 선반 공구 모델 (자체 제작 단순 형상): 인선 원 + 삼각 인서트 + 사각 홀더, 또는 드릴.
+ * 기준점은 실제 가상 인선점 (선반 좌표: x 반경, z). 인서트·홀더는 가상 인선 번호의 반대쪽(몸통 쪽)으로 뻗는다.
+ */
+
+import * as THREE from 'three';
+import { TIP_VECTORS } from '../core/lathe/nose';
+import type { LatheToolDef } from '../core/lathe/types';
+import { THEME } from './theme';
+
+const INSERT_SIZE_MM = 12;
+const HOLDER_SECTION_MM = 16;
+const HOLDER_LENGTH_MM = 60;
+const MIN_NOSE_DRAW_MM = 0.3;
+const DEG_TO_RAD = Math.PI / 180;
+
+export class LatheToolModel {
+  readonly object = new THREE.Group();
+  private current: LatheToolDef | undefined;
+
+  setTool(tool: LatheToolDef | undefined): void {
+    if (tool === this.current) return;
+    this.current = tool;
+    this.clear();
+    if (tool) this.object.add(...(tool.kind === 'drill' ? drill(tool) : turning(tool)));
+  }
+
+  /** 실제 가상 인선점 위치 (선반 좌표) */
+  setPosition(x: number, y: number, z: number): void {
+    this.object.position.set(x, y, z);
+  }
+
+  dispose(): void {
+    this.clear();
+  }
+
+  private clear(): void {
+    for (const child of [...this.object.children]) {
+      this.object.remove(child);
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+  }
+}
+
+function turning(t: LatheToolDef): THREE.Mesh[] {
+  const [kr, kz] = TIP_VECTORS[t.tip] ?? [0, 0];
+  const R = Math.max(t.noseRadius, MIN_NOSE_DRAW_MM);
+  // 인선 중심 (가상 인선점 기준)
+  const cr = kr * t.noseRadius;
+  const cz = kz * t.noseRadius;
+  // 몸통 방향: 인선 중심에서 가상 인선점 반대쪽. 중심형(0, 9)은 +X(바깥)
+  let br = kr;
+  let bz = kz;
+  if (br === 0 && bz === 0) br = 1;
+  const bl = Math.hypot(br, bz);
+  br /= bl;
+  bz /= bl;
+
+  const insertMat = new THREE.MeshLambertMaterial({ color: THEME.toolFlute, side: THREE.DoubleSide });
+  const holderMat = new THREE.MeshLambertMaterial({ color: THEME.holder });
+
+  // 인서트: 인선 중심에서 몸통 방향 ±30° 로 벌어진 삼각형 (선반 x-z 평면, y 두께 얇게)
+  const spread = 30 * DEG_TO_RAD;
+  const rot = (a: number): [number, number] => [br * Math.cos(a) - bz * Math.sin(a), br * Math.sin(a) + bz * Math.cos(a)];
+  const [r1, z1] = rot(spread);
+  const [r2, z2] = rot(-spread);
+  const verts = new Float32Array([
+    cr, 0, cz,
+    cr + r1 * INSERT_SIZE_MM, 0, cz + z1 * INSERT_SIZE_MM,
+    cr + r2 * INSERT_SIZE_MM, 0, cz + z2 * INSERT_SIZE_MM,
+  ]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  g.computeVertexNormals();
+  const insert = new THREE.Mesh(g, insertMat);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(R, 12, 8), insertMat.clone());
+  nose.position.set(cr, 0, cz);
+
+  // 홀더: 인서트 뒤에서 +X(바깥)로 뻗는 사각 막대
+  const holder = new THREE.Mesh(new THREE.BoxGeometry(HOLDER_LENGTH_MM, HOLDER_SECTION_MM, HOLDER_SECTION_MM), holderMat);
+  holder.position.set(cr + br * INSERT_SIZE_MM + HOLDER_LENGTH_MM / 2, 0, cz + bz * INSERT_SIZE_MM);
+  return [insert, nose, holder];
+}
+
+function drill(t: LatheToolDef): THREE.Mesh[] {
+  const r = (t.diameter ?? 1) / 2;
+  const half = ((t.pointAngleDeg ?? 118) / 2) * DEG_TO_RAD;
+  const coneLen = r / Math.tan(half);
+  const bodyLen = 40;
+  const mat = new THREE.MeshLambertMaterial({ color: THEME.toolFlute });
+  // 선반 z 축 방향 원기둥 (Three 원기둥은 y 축이므로 x 축으로 돌려 z 를 향하게)
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(r, coneLen, 16), mat);
+  cone.rotation.x = -Math.PI / 2; // 꼭짓점이 −z
+  cone.position.z = coneLen / 2;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r, bodyLen, 16), mat.clone());
+  body.rotation.x = Math.PI / 2;
+  body.position.z = coneLen + bodyLen / 2;
+  return [cone, body];
+}

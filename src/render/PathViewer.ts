@@ -48,6 +48,15 @@ export class PathViewer {
   /** 소재·공구 등 경로 외 물체 */
   private readonly extraGroup = new THREE.Group();
   private focusObject: THREE.Object3D | undefined;
+  /**
+   * 모든 내용(경로·소재·공구·격자)을 담는 그릇. 선반 모드에서는 선반 좌표(x 반경, z 축)를
+   * 화면 좌표로 돌린다: 선반 Z → 화면 오른쪽, 선반 X → 화면 위.
+   */
+  private readonly content = new THREE.Group();
+  private lathe = false;
+  /** 단면 보기: 화면 −y 쪽 절반을 잘라낸다 (userData.sectionable 인 물체만) */
+  private readonly sectionPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
+  private section = false;
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -67,7 +76,9 @@ export class PathViewer {
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(0.4, -0.6, 1);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
-    this.scene.add(this.workOrigin, this.extraGroup, this.pathGroup, this.highlightGroup);
+    this.content.add(this.workOrigin, this.extraGroup, this.pathGroup, this.highlightGroup);
+    this.scene.add(this.content);
+    this.renderer.localClippingEnabled = true;
 
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => (this.pointerDown = { x: e.clientX, y: e.clientY }));
@@ -92,10 +103,53 @@ export class PathViewer {
     this.requestRender();
   }
 
+  /**
+   * 선반 모드: 선반 좌표 (x 반경, y, z 주축) → 화면 (x = z, y = −y, z = x). 정면(앞) 보기가 기본.
+   * 머시닝센터 모드: 변환 없음, 격자는 XY 평면.
+   */
+  setLatheMode(on: boolean): void {
+    if (on === this.lathe) return;
+    this.lathe = on;
+    this.content.matrixAutoUpdate = false;
+    if (on) {
+      // 열 벡터: x_l → 화면 z, y_l → 화면 −y, z_l → 화면 x  (행렬식 +1)
+      this.content.matrix.set(0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
+      this.grid.rotation.x = 0; // 격자를 선반 XZ 평면에
+    } else {
+      this.content.matrix.identity();
+      this.grid.rotation.x = Math.PI / 2;
+    }
+    this.content.updateMatrixWorld(true);
+    this.setView(on ? 'front' : 'iso');
+  }
+
+  get isLathe(): boolean {
+    return this.lathe;
+  }
+
   /** 소재·공구 같은 물체를 장면에 넣는다 */
   add(object: THREE.Object3D): void {
     this.extraGroup.add(object);
+    this.applySection(object);
     this.requestRender();
+  }
+
+  /** 단면 보기 켜기/끄기 (선반 소재·척 같은 sectionable 물체) */
+  setSection(on: boolean): void {
+    this.section = on;
+    this.applySection(this.extraGroup);
+    this.requestRender();
+  }
+
+  private applySection(root: THREE.Object3D): void {
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.userData.sectionable !== true) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats as THREE.Material[]) {
+        m.clippingPlanes = this.section ? this.sectionPlanes : [];
+        m.needsUpdate = true;
+      }
+    });
   }
 
   remove(object: THREE.Object3D): void {
@@ -155,7 +209,10 @@ export class PathViewer {
   fit(): void {
     const box = new THREE.Box3();
     const b = this.data?.cutBounds ?? this.data?.bounds;
-    if (b) box.union(new THREE.Box3(new THREE.Vector3(b.min.x, b.min.y, b.min.z), new THREE.Vector3(b.max.x, b.max.y, b.max.z)));
+    if (b) {
+      const local = new THREE.Box3(new THREE.Vector3(b.min.x, b.min.y, b.min.z), new THREE.Vector3(b.max.x, b.max.y, b.max.z));
+      box.union(local.applyMatrix4(this.content.matrixWorld));
+    }
     if (this.focusObject) box.union(new THREE.Box3().setFromObject(this.focusObject));
     const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
     const dims = box.isEmpty() ? undefined : box.getSize(new THREE.Vector3());

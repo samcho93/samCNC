@@ -195,7 +195,7 @@ export class ControllerScreen {
     this.seenCollisions = 0;
     this.collisionPoints = [];
     this.markers.setPoints([]);
-    this.sim.init([], this.store.config.setup, this.store.config.sim);
+    this.sim.init([], { kind: 'mill', machine: this.store.config.setup, sim: this.store.config.sim });
   }
 
   private newStock(): void {

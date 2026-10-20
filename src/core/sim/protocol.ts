@@ -1,8 +1,9 @@
 /** 메인 스레드 ↔ 시뮬레이션 워커 메시지 */
 
-import type { MachineSetup, Motion } from '../interp/types';
+import type { Motion } from '../interp/types';
+import type { SimConfig } from './engine';
 import type { DirtyRect } from './mill/heightmap';
-import type { SimCursor, SimSetup, SimSummary } from './mill/simulator';
+import type { SimCursor, SimSummary } from './mill/simulator';
 
 /** 높이맵의 격자 정보 (높이 값 제외) */
 export interface GridInfo {
@@ -19,7 +20,7 @@ export interface GridInfo {
  * generation: 프로그램을 다시 실행(되감기)할 때마다 늘린다. 이전 세대의 응답은 버린다.
  */
 export type ToWorker =
-  | { type: 'init'; generation: number; motions: Motion[]; machine: MachineSetup; sim: SimSetup }
+  | { type: 'init'; generation: number; motions: Motion[]; config: SimConfig }
   | { type: 'cutTo'; generation: number; index: number; fraction: number }
   | { type: 'runToEnd'; generation: number }
   | { type: 'append'; generation: number; motions: Motion[] }

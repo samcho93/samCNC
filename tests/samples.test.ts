@@ -7,6 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { SAMPLES, sampleById } from '../src/assets/samples';
 import { demoMachineSetup, demoSimSetup } from '../src/core/demo';
 import { analyzeProgram } from '../src/core/pipeline';
+import { demoLatheSetup, demoLatheSimSetup } from '../src/core/lathe/demo';
+import { analyzeLatheProgram } from '../src/core/lathe/pipeline';
+import { OUTER_ROW } from '../src/core/lathe/sim/profile';
 
 /** 테스트 속도를 위해 격자를 조금 키운다 */
 const TEST_CELL_MM = 0.5;
@@ -35,7 +38,7 @@ describe('샘플 목록', () => {
 });
 
 describe('정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
-  const normal = SAMPLES.filter((s) => s.category === 'normal');
+  const normal = SAMPLES.filter((s) => s.category === 'normal' && s.machine === 'mill');
   it.each(normal.map((s) => [s.id]))('%s', (id) => {
     const r = analyze(id);
     expect(r.diagnostics).toEqual([]);
@@ -109,5 +112,58 @@ describe('충돌·알람 연습: 문법은 맞고, 처음 충돌하는 블록을
 
   it('23-missing-g43: 공구 길이만큼 깊이 들어가 생크도 닿는다', () => {
     expect(codes(analyze('23-missing-g43'))).toContain('E-COL-002');
+  });
+});
+
+// ───────────── 선반 ─────────────
+
+function analyzeLathe(id: string) {
+  const sample = sampleById(id);
+  if (!sample) throw new Error(`sample ${id} not found`);
+  return analyzeLatheProgram(sample.source, demoLatheSetup(), demoLatheSimSetup());
+}
+
+const radiusAt = (r: ReturnType<typeof analyzeLathe>, z: number): number => {
+  const p = r.profile;
+  return p.heights[OUTER_ROW * p.nx + Math.floor((z - p.originX) / p.cell)] ?? Number.NaN;
+};
+
+describe('선반 정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
+  const normal = SAMPLES.filter((s) => s.category === 'normal' && s.machine === 'lathe');
+  it.each(normal.map((s) => [s.id]))('%s', (id) => {
+    const r = analyzeLathe(id);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.interp.completed).toBe(true);
+    expect(r.sim.collisions).toEqual([]);
+    expect(r.sim.removedVolume).toBeGreaterThan(0);
+  });
+
+  it('L01-step-shaft: 정삭 치수 Ø30 · Ø40 (인선 R 보정 포함)', () => {
+    const r = analyzeLathe('L01-step-shaft');
+    expect(radiusAt(r, -10)).toBeCloseTo(15, 1);
+    expect(radiusAt(r, -30)).toBeCloseTo(20, 1);
+    expect(radiusAt(r, -50)).toBeCloseTo(25, 3);
+  });
+
+  it('L02-taper-arc: 테이퍼 중간 Ø25 (Z−5)', () => {
+    const r = analyzeLathe('L02-taper-arc');
+    expect(Math.abs(radiusAt(r, -5) - 12.5)).toBeLessThan(0.03);
+  });
+});
+
+describe('선반 오류·충돌 연습', () => {
+  it('L11-lathe-errors: 보정 번호 없는 T, G50 S 없는 G96, I 를 직경으로 쓴 원호', () => {
+    const codes = analyzeLathe('L11-lathe-errors').diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['W-CHK-606', 'W-CHK-604', 'E-CHK-305']));
+  });
+
+  const crashes: [string, string, number][] = [
+    ['L21-chuck-crash', 'E-COL-007', 60],
+    ['L22-rapid-crash', 'E-COL-001', 60],
+  ];
+  it.each(crashes)('%s → %s @ N%d', (id, code, blockNumber) => {
+    const r = analyzeLathe(id);
+    expect(r.diagnostics.filter((d) => d.severity === 'error' && !d.code.startsWith('E-COL'))).toEqual([]);
+    expect(r.diagnostics.find((d) => d.code.startsWith('E-COL'))).toMatchObject({ code, blockNumber });
   });
 });

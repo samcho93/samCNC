@@ -3,10 +3,12 @@
  * 재생 시간에 맞춰 워커에 절삭을 요청하고, 공구 모델 위치와 소재 메시를 갱신한다.
  */
 
-import type { MachineSetup, Motion, TimelineItem } from '../core/interp/types';
+import type { Motion, TimelineItem } from '../core/interp/types';
 import type { Collision } from '../core/sim/collision/types';
 import type { Diagnostic } from '../core/types';
-import type { SimSetup, SimSummary } from '../core/sim/mill/simulator';
+import type { SimSummary } from '../core/sim/mill/simulator';
+import type { Vec3 } from '../core/types';
+import type { MachineVisuals, StockVisual } from './visuals';
 import {
   blockAt,
   buildPlayback,
@@ -19,24 +21,23 @@ import {
 } from '../core/sim/playback';
 import type { PathViewer } from '../render/PathViewer';
 import { CollisionMarkers } from '../render/CollisionMarkers';
-import { StockMesh } from '../render/StockMesh';
-import { ToolModel } from '../render/ToolModel';
 import { SimClient } from './simClient';
 import { STRINGS } from './strings';
 
 const SPEEDS = [1, 2, 5, 10, 50, 100] as const;
 const DEFAULT_SPEED = 10;
-const CELL_SIZES = [0.5, 0.25, 0.1] as const;
 /** 한 프레임에 진행할 수 있는 최대 실제 시간 [s] (탭 전환 후 크게 건너뛰지 않게) */
 const MAX_FRAME_DT_S = 0.1;
 const PROGRESS_STEPS = 1000;
-/** 격자를 소재 바닥보다 이만큼 아래에 둔다 [mm] */
-const GRID_BELOW_STOCK_MM = 0.5;
 
 export interface PlayerDeps {
   viewer: PathViewer;
-  machine: MachineSetup;
-  sim: SimSetup;
+  visuals: MachineVisuals;
+  /** 격자 크기 선택값을 바꿀 수 있는 시뮬레이션 설정 */
+  cellSize: { get(): number; set(v: number): void };
+  cellSizes: readonly number[];
+  /** 재생 시작 전 공구 위치 (기계 좌표) */
+  startPosition: Vec3;
   /** 실행 중인 블록이 바뀔 때 (블록 ↔ 에디터 연결) */
   onBlock: (blockIndex: number | undefined) => void;
 }
@@ -45,12 +46,11 @@ export class SimPlayer {
   readonly element: HTMLElement;
 
   private readonly client = new SimClient();
-  private readonly tool = new ToolModel();
   private readonly markers = new CollisionMarkers();
   /** 알람 시각(오름차순)과 그 진단 */
   private alarmTimes: number[] = [];
   private alarmDiags: Diagnostic[] = [];
-  private stock: StockMesh | undefined;
+  private stock: StockVisual | undefined;
   private pb: Playback = buildPlayback([]);
   private t = 0;
   private playing = false;
@@ -82,10 +82,10 @@ export class SimPlayer {
     );
     const quality = select(
       STRINGS.playerQuality,
-      CELL_SIZES.map((c) => [String(c), STRINGS.cellSize(c)]),
-      String(deps.sim.cellSize),
+      deps.cellSizes.map((c) => [String(c), STRINGS.cellSize(c)]),
+      String(deps.cellSize.get()),
       (v) => {
-        this.deps.sim.cellSize = Number(v);
+        this.deps.cellSize.set(Number(v));
         this.restartAt(this.t);
       },
     );
@@ -118,7 +118,7 @@ export class SimPlayer {
     this.summaryLabel = div('player-summary');
     this.element.append(row1, row2, row3, this.statusLabel, this.summaryLabel);
 
-    deps.viewer.add(this.tool.object);
+    deps.viewer.add(deps.visuals.toolObject);
     deps.viewer.add(this.markers.object);
     this.client.onReady = (grid, heights) => {
       const first = !this.stock;
@@ -126,10 +126,10 @@ export class SimPlayer {
         deps.viewer.remove(this.stock.object);
         this.stock.dispose();
       }
-      this.stock = new StockMesh(grid, heights);
+      this.stock = deps.visuals.createStock(grid, heights);
       deps.viewer.add(this.stock.object);
       deps.viewer.setFocusObject(this.stock.object);
-      deps.viewer.setGridZ(grid.bottom - GRID_BELOW_STOCK_MM);
+      deps.visuals.onStockReady(deps.viewer, grid);
       if (first) deps.viewer.fit();
     };
     this.client.onPatch = (rect, data) => {
@@ -164,7 +164,7 @@ export class SimPlayer {
 
   /** 소재를 처음 상태로 되돌리고 time 까지 다시 깎는다 */
   private restartAt(time: number): void {
-    this.client.init(this.motions(), this.deps.machine, this.deps.sim);
+    this.client.init(this.motions(), this.deps.visuals.config());
     this.t = 0;
     this.lastBlock = undefined;
     this.statusLabel.textContent = '';
@@ -236,11 +236,10 @@ export class SimPlayer {
   }
 
   private updateView(): void {
-    const pos = machinePositionAt(this.pb, this.t) ?? this.deps.machine.startMachinePosition;
+    const pos = machinePositionAt(this.pb, this.t) ?? this.deps.startPosition;
     const { index } = motionCursorAt(this.pb, this.t);
     const m = this.motions()[Math.min(index, this.motions().length - 1)];
-    this.tool.setTool(m ? this.deps.sim.tools[m.ctx.tool] : undefined);
-    this.tool.setPosition(pos.x, pos.y, pos.z);
+    this.deps.visuals.placeTool(m?.ctx.tool ?? 0, pos);
     this.deps.viewer.requestRender();
 
     const total = this.pb.total;

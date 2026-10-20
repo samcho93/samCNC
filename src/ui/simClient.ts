@@ -3,9 +3,10 @@
  * 가장 최근 것만 남긴다 (재생 속도가 빨라도 요청이 쌓이지 않게).
  */
 
-import type { MachineSetup, Motion } from '../core/interp/types';
+import type { Motion } from '../core/interp/types';
+import type { SimConfig } from '../core/sim/engine';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
-import type { SimCursor, SimSetup, SimSummary } from '../core/sim/mill/simulator';
+import type { SimCursor, SimSummary } from '../core/sim/mill/simulator';
 import type { FromWorker, GridInfo, ToWorker } from '../core/sim/protocol';
 
 export class SimClient {
@@ -24,11 +25,11 @@ export class SimClient {
   }
 
   /** 새 프로그램(또는 되감기): 소재를 처음 상태로 */
-  init(motions: Motion[], machine: MachineSetup, sim: SimSetup): void {
+  init(motions: Motion[], config: SimConfig): void {
     this.generation++;
     this.busy = false;
     this.pending = undefined;
-    this.worker.postMessage({ type: 'init', generation: this.generation, motions, machine, sim } satisfies ToWorker);
+    this.worker.postMessage({ type: 'init', generation: this.generation, motions, config } satisfies ToWorker);
   }
 
   cutTo(index: number, fraction: number): void {

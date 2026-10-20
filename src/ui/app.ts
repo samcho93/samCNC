@@ -3,8 +3,8 @@
  * 블록 ↔ 경로 양방향 연결: 에디터 줄 선택 → 경로 강조, 경로 클릭 → 에디터 줄 선택.
  */
 
-import { checkProgram, type CheckResult } from '../core/check';
-import { interpret, isMotion } from '../core/interp';
+import type { CheckResult } from '../core/check';
+import { isMotion } from '../core/interp';
 import { mergeStaticDiagnostics } from '../core/pipeline';
 import { collisionDiagnostic, collisionDiagnostics } from '../core/sim/collision/report';
 import { checkTravel } from '../core/sim/collision/travel';
@@ -15,17 +15,17 @@ import { ControllerScreen } from './controller/screen';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
 import { SimClient } from './simClient';
-import { DEFAULT_SAMPLE_ID, SAMPLE_CATEGORIES, SAMPLES, sampleById, type SampleCategory } from '../assets/samples';
+import { SAMPLE_CATEGORIES, SAMPLES, sampleById, samplesFor, type SampleCategory } from '../assets/samples';
+import { latheProfile, loadMachineKind, MACHINE_KINDS, millProfile, saveMachineKind, type MachineProfile } from './machines';
 import { STRINGS } from './strings';
 
 /** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
 const RECHECK_DELAY_MS = 400;
-const STORAGE_KEY = 'vcnc.editor.program';
 
 export function mountApp(root: HTMLElement): void {
   const store = new ConfigStore();
-  const setup = store.config.setup;
-  const simSetup = store.config.sim;
+  const kind = loadMachineKind();
+  const profile: MachineProfile = kind === 'lathe' ? latheProfile() : millProfile(store);
   root.innerHTML = '';
   root.className = 'app';
 
@@ -37,19 +37,38 @@ export function mountApp(root: HTMLElement): void {
   const tabs = h('nav', 'screen-tabs');
   const editorTab = button(STRINGS.screenEditor, () => showScreen('editor'));
   const controllerTab = button(STRINGS.screenController, () => showScreen('controller'));
+  if (!profile.hasController) {
+    controllerTab.disabled = true;
+    controllerTab.title = STRINGS.latheControllerLater;
+  }
   tabs.append(editorTab, controllerTab);
-  header.append(title, tabs, infoBtn);
+  // 기계 선택: 바꾸면 화면 전체를 그 기계용으로 다시 연다 (워커·3D 화면 정리)
+  const machines = h('nav', 'screen-tabs machine-tabs');
+  for (const k of MACHINE_KINDS) {
+    const b = button(STRINGS.machineKinds[k], () => {
+      if (k === kind) return;
+      saveMachineKind(k);
+      window.location.reload();
+    });
+    b.classList.toggle('active', k === kind);
+    machines.append(b);
+  }
+  header.append(title, machines, tabs, infoBtn);
 
   // 왼쪽: 에디터 + 검사 결과
   const left = h('section', 'panel panel-left');
   const editorHost = h('div', 'editor-host');
   const diagList = h('ul', 'diag-list');
   const summary = h('div', 'summary');
-  const samplePicker = buildSamplePicker((source) => {
-    editor.value = source;
-    saveProgram(source);
-    runProgram();
-  }, () => editor.value);
+  const samplePicker = buildSamplePicker(
+    kind,
+    (source) => {
+      editor.value = source;
+      saveProgram(profile, source);
+      runProgram();
+    },
+    () => editor.value,
+  );
   left.append(text('h2', STRINGS.editorTitle), samplePicker, editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
 
   // 오른쪽: 경로 뷰어
@@ -103,32 +122,52 @@ export function mountApp(root: HTMLElement): void {
 
   // 부품 연결
   const editor = new NcEditor(editorHost);
-  editor.value = loadProgram();
+  editor.value = loadProgram(profile);
 
   let viewer: PathViewer | undefined;
   try {
     viewer = new PathViewer(viewHost);
-    const w = setup.workOffsets.G54;
+    viewer.setLatheMode(kind === 'lathe');
+    const w = profile.workOrigin;
     viewer.setWorkOrigin(w.x, w.y, w.z);
   } catch {
     viewHost.append(text('p', STRINGS.webglUnavailable, 'hint'));
   }
 
-  const views: [ViewDirection, string][] = [
-    ['iso', STRINGS.viewIso],
-    ['top', STRINGS.viewTop],
-    ['front', STRINGS.viewFront],
-    ['right', STRINGS.viewRight],
-  ];
+  const views: [ViewDirection, string][] =
+    kind === 'lathe'
+      ? [
+          ['front', STRINGS.viewLatheFront],
+          ['iso', STRINGS.viewIso],
+          ['top', STRINGS.viewTop],
+        ]
+      : [
+          ['iso', STRINGS.viewIso],
+          ['top', STRINGS.viewTop],
+          ['front', STRINGS.viewFront],
+          ['right', STRINGS.viewRight],
+        ];
   for (const [dir, label] of views) toolbar.append(button(label, () => viewer?.setView(dir)));
   toolbar.append(button(STRINGS.viewFit, () => viewer?.fit()));
+  if (kind === 'lathe') {
+    // 단면 보기: 앞쪽 절반을 잘라 안쪽(구멍)을 보인다
+    let section = false;
+    const sectionBtn = button(STRINGS.viewSection, () => {
+      section = !section;
+      sectionBtn.classList.toggle('active', section);
+      viewer?.setSection(section);
+    });
+    toolbar.append(sectionBtn);
+  }
 
   let player: SimPlayer | undefined;
   if (viewer) {
     player = new SimPlayer({
       viewer,
-      machine: setup,
-      sim: simSetup,
+      visuals: profile.visuals,
+      cellSize: profile.cellSize,
+      cellSizes: profile.cellSizes,
+      startPosition: profile.startPosition,
       onBlock: (blockIndex) => {
         const block = blockIndex === undefined ? undefined : result?.parse.blocks[blockIndex];
         viewer?.highlightBlock(blockIndex);
@@ -174,28 +213,31 @@ export function mountApp(root: HTMLElement): void {
   };
 
   const runProgram = (): void => {
-    result = checkProgram(editor.value);
-    const run = interpret(result.parse, setup);
+    result = profile.check(editor.value);
+    const run = profile.interpret(result.parse);
     baseDiags = mergeStaticDiagnostics(result, run);
     const motions = run.timeline.filter(isMotion);
     summaryBase = STRINGS.interpSummary(motions.length, run.totalTimeSec);
 
     // 이송 한계는 바로 계산, 소재 충돌은 워커에서
-    const travel = checkTravel(motions, setup.travel);
-    collisionDiags = travel.map((c) => collisionDiagnostic(c, simSetup.tools));
+    const travel = checkTravel(motions, profile.travel);
+    const tools = profile.reportTools;
+    collisionDiags = travel.map((c) => collisionDiagnostic(c, tools, profile.report));
     analyzing = true;
     analysis.onDone = (_cursor, simSummary) => {
       analyzing = false;
-      collisionDiags = collisionDiagnostics(simSummary, travel, motions, simSetup.tools);
+      collisionDiags = collisionDiagnostics(simSummary, travel, motions, tools, profile.report);
       const all = [...simSummary.collisions, ...travel];
-      player?.setCollisions(all.map((collision) => ({ collision, diagnostic: collisionDiagnostic(collision, simSetup.tools) })));
+      player?.setCollisions(
+        all.map((collision) => ({ collision, diagnostic: collisionDiagnostic(collision, tools, profile.report) })),
+      );
       showDiagnostics();
     };
-    analysis.init(motions, setup, simSetup);
+    analysis.init(motions, profile.visuals.config());
     analysis.runToEnd();
 
     showDiagnostics();
-    viewer?.setMotions(motions);
+    viewer?.setMotions(profile.displayMotions(motions));
     player?.load(run.timeline);
     if (firstRun) viewer?.fit();
     firstRun = false;
@@ -209,7 +251,7 @@ export function mountApp(root: HTMLElement): void {
     timer = setTimeout(runProgram, RECHECK_DELAY_MS);
   });
   editor.onChange = (value) => {
-    saveProgram(value);
+    saveProgram(profile, value);
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(runProgram, RECHECK_DELAY_MS);
   };
@@ -261,12 +303,17 @@ function buildInfoDialog(): HTMLDialogElement {
   return dialog;
 }
 
-function defaultProgram(): string {
-  return sampleById(DEFAULT_SAMPLE_ID)?.source ?? '';
+function defaultProgram(profile: MachineProfile): string {
+  return sampleById(profile.defaultSampleId)?.source ?? '';
 }
 
 /** 예제 불러오기: 분류별 목록 + 설명. 고친 내용이 있으면 바꾸기 전에 확인한다 */
-function buildSamplePicker(onLoad: (source: string) => void, current: () => string): HTMLElement {
+function buildSamplePicker(
+  machine: MachineProfile['kind'],
+  onLoad: (source: string) => void,
+  current: () => string,
+): HTMLElement {
+  const list = samplesFor(machine);
   const box = h('div', 'sample-picker');
   const select = h('select', 'sample-select');
   select.setAttribute('aria-label', STRINGS.samplePick);
@@ -276,7 +323,9 @@ function buildSamplePicker(onLoad: (source: string) => void, current: () => stri
   for (const [cat, label] of Object.entries(SAMPLE_CATEGORIES) as [SampleCategory, string][]) {
     const group = document.createElement('optgroup');
     group.label = label;
-    for (const s of SAMPLES.filter((x) => x.category === cat)) {
+    const items = list.filter((x) => x.category === cat);
+    if (items.length === 0) continue;
+    for (const s of items) {
       const o = text('option', s.title);
       o.value = s.id;
       group.append(o);
@@ -297,17 +346,17 @@ function buildSamplePicker(onLoad: (source: string) => void, current: () => stri
   return box;
 }
 
-function loadProgram(): string {
+function loadProgram(profile: MachineProfile): string {
   try {
-    return localStorage.getItem(STORAGE_KEY) ?? defaultProgram();
+    return localStorage.getItem(profile.programKey) ?? defaultProgram(profile);
   } catch {
-    return defaultProgram();
+    return defaultProgram(profile);
   }
 }
 
-function saveProgram(value: string): void {
+function saveProgram(profile: MachineProfile, value: string): void {
   try {
-    localStorage.setItem(STORAGE_KEY, value);
+    localStorage.setItem(profile.programKey, value);
   } catch {
     // 저장소를 쓸 수 없어도 동작에는 문제 없다
   }

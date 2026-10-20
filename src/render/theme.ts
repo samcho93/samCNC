@@ -17,6 +17,8 @@ export const THEME = {
   toolFlute: 0xe8c45a,
   toolShank: 0xc9ced3,
   holder: 0x5b636b,
+  /** 선반 척 */
+  chuck: 0x6f7780,
   /** 충돌 위치 표시 */
   collision: 0xff2a2a,
 } as const;
