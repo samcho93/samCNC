@@ -200,3 +200,26 @@ describe('heightmap', () => {
     expect(other.heights[0]).toBe(0);
   });
 });
+
+describe('MillSimulator: 실시간 덧붙이기 (가상 컨트롤러)', () => {
+  it('이동을 덧붙여 이어서 깎고, 건너뛴 이동의 나머지는 깎지 않는다', () => {
+    const { sim, motions } = simulate('G00 X10. Y20.\nG01 Z-2. F100\nX30.\nG00 Z5.', FLAT10);
+    const slot = motions.findIndex((m) => m.kind === 'linear' && m.end.x === 30);
+    const head = motions.slice(0, slot + 1);
+    const live = new MillSimulator([], machine(), {
+      stock: { min: { x: 0, y: 0, z: -20 }, max: { x: 40, y: 40, z: 0 } },
+      stockWorkOffset: 'G54',
+      tools: { 1: FLAT10 },
+      cellSize: 0.25,
+    });
+    live.append(head);
+    live.cutTo(slot, 0.5);
+    // 리셋: 홈 이동의 나머지 절반은 버린다 (이후 이동은 실제로 멈춘 위치에서 새로 시작한다)
+    live.skipTo(slot + 1);
+    live.runToEnd();
+    expect(heightAt(live.map, 27, 20)).toBeCloseTo(0, 4);
+    expect(heightAt(live.map, 15, 20)).toBeCloseTo(-2, 4);
+    expect(live.motionCount).toBe(head.length);
+    expect(sim.motionCount).toBe(motions.length);
+  });
+});

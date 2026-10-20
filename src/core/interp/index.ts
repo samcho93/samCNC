@@ -12,10 +12,12 @@ import { executeBlock } from './block';
 import { applyCutterComp } from './cutterComp';
 import { Emitter } from './emitter';
 import { arcLength, dist } from './geom';
-import { initialInterpState } from './state';
+import { cloneInterpState, initialInterpState, type InterpState } from './state';
 import { defaultSetup, isMotion, type InterpResult, type MachineSetup, type TimelineItem } from './types';
 
 export * from './types';
+export { cloneInterpState, initialInterpState, syncProgrammedFromMachine, toMachine, toProgram } from './state';
+export type { InterpState } from './state';
 
 const SECONDS_PER_MINUTE = 60;
 
@@ -29,9 +31,17 @@ interface Frame {
   remaining: number;
 }
 
-export function interpret(parse: ParseResult, setup: MachineSetup = defaultSetup()): InterpResult {
+/**
+ * @param initial 이어서 실행할 상태 (MDI, 연속 운전). 없으면 전원 투입 직후 상태에서 시작한다.
+ *                넘긴 객체는 바꾸지 않는다.
+ */
+export function interpret(
+  parse: ParseResult,
+  setup: MachineSetup = defaultSetup(),
+  initial?: InterpState,
+): InterpResult {
   const blocks = parse.blocks;
-  const state = initialInterpState(setup);
+  const state = initial ? cloneInterpState(initial) : initialInterpState(setup);
   const em = new Emitter(setup, state);
   const programs = indexPrograms(blocks);
 
@@ -125,7 +135,7 @@ export function interpret(parse: ParseResult, setup: MachineSetup = defaultSetup
 
   const timeline = applyCutterComp(em.timeline, em);
   const totalTimeSec = estimateTimes(timeline);
-  return { timeline, diagnostics: em.diagnostics, totalTimeSec, completed };
+  return { timeline, diagnostics: em.diagnostics, totalTimeSec, completed, finalState: state };
 }
 
 /** 프로그램 번호 → O 블록 인덱스 */

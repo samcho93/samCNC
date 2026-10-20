@@ -57,7 +57,7 @@ export function buildPlayback(timeline: readonly TimelineItem[]): Playback {
 }
 
 /** 시간 t 에 진행 중인 항목 (t 이전에 시작한 마지막 항목). 시간이 0인 항목은 지나간 것으로 본다. */
-function itemAt(pb: Playback, t: number): number {
+export function itemAt(pb: Playback, t: number): number {
   let lo = 0;
   let hi = pb.items.length - 1;
   let ans = -1;
@@ -116,7 +116,8 @@ export function blockAt(pb: Playback, t: number): number | undefined {
 export function nextPause(pb: Playback, from: number, to: number, opts: PlaybackOptions): PausePoint | undefined {
   const regular = nextRegularPause(pb, from, to, opts);
   const alarms = opts.alarms ?? [];
-  const a = alarms.findIndex((t) => t > from && t <= to);
+  // 알람은 지금 시각과 같아도 멈춘다 (이동 시작점에서 바로 한계를 넘는 경우)
+  const a = alarms.findIndex((t) => t >= from && t <= to);
   const alarmTime = alarms[a];
   if (a >= 0 && alarmTime !== undefined && (!regular || alarmTime <= regular.time)) {
     return { time: alarmTime, reason: 'alarm', itemIndex: Math.max(0, itemAt(pb, alarmTime)), alarmIndex: a };

@@ -20,10 +20,15 @@ export const DEFAULT_CELL_SIZE_MM = 0.25;
 const CONTACT_VOLUME_EPSILON = 1e-3;
 
 export interface SimSetup {
-  /** 직육면체 소재, 작업 좌표계 기준 [mm] */
+  /** 직육면체 소재, 기준점(stockOrigin 또는 작업 좌표계 원점) 기준 [mm] */
   stock: { min: Vec3; max: Vec3 };
-  /** 소재가 놓인 작업 좌표계 */
+  /** stockOrigin 이 없을 때 소재 기준으로 쓰는 작업 좌표계 */
   stockWorkOffset: WorkOffsetName;
+  /**
+   * 소재 기준점의 기계 좌표 (테이블에 고정된 실제 위치). 있으면 작업 좌표계 값과 무관하다.
+   * 가상 컨트롤러에서 학생이 G54 를 바꿔도 소재는 움직이지 않아야 하므로 이 값을 쓴다.
+   */
+  stockOrigin?: Vec3;
   tools: ToolTable;
   cellSize: number;
 }
@@ -70,12 +75,15 @@ export class MillSimulator {
   private readonly collisions = new Map<string, Collision>();
   private removedVolume = 0;
 
+  private readonly motions: Motion[];
+
   constructor(
-    private readonly motions: readonly Motion[],
+    motions: readonly Motion[],
     machine: MachineSetup,
     private readonly sim: SimSetup,
   ) {
-    const w = machine.workOffsets[sim.stockWorkOffset];
+    this.motions = [...motions];
+    const w = sim.stockOrigin ?? machine.workOffsets[sim.stockWorkOffset];
     this.map = createHeightMap(
       {
         min: { x: w.x + sim.stock.min.x, y: w.y + sim.stock.min.y, z: w.z + sim.stock.min.z },
@@ -104,6 +112,20 @@ export class MillSimulator {
     this.cursor = end >= this.motions.length ? { index: this.motions.length, fraction: 0 } : { index: end, fraction };
     if (this.cursor.fraction >= 1) this.cursor = { index: end + 1, fraction: 0 };
     return dirty;
+  }
+
+  /** 이동을 뒤에 덧붙인다 (가상 컨트롤러가 실행하는 이동을 실시간으로) */
+  append(motions: readonly Motion[]): void {
+    this.motions.push(...motions);
+  }
+
+  get motionCount(): number {
+    return this.motions.length;
+  }
+
+  /** 깎지 않고 이동 index 의 시작으로 건너뛴다 (리셋으로 중단된 이동의 나머지를 버릴 때) */
+  skipTo(index: number): void {
+    if (index > this.cursor.index) this.cursor = { index: Math.min(index, this.motions.length), fraction: 0 };
   }
 
   runToEnd(): DirtyRect | undefined {

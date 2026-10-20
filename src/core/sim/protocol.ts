@@ -21,7 +21,9 @@ export interface GridInfo {
 export type ToWorker =
   | { type: 'init'; generation: number; motions: Motion[]; machine: MachineSetup; sim: SimSetup }
   | { type: 'cutTo'; generation: number; index: number; fraction: number }
-  | { type: 'runToEnd'; generation: number };
+  | { type: 'runToEnd'; generation: number }
+  | { type: 'append'; generation: number; motions: Motion[] }
+  | { type: 'skipTo'; generation: number; index: number };
 
 export type FromWorker =
   | { type: 'ready'; generation: number; grid: GridInfo; heights: Float32Array }

@@ -95,6 +95,24 @@ export function initialInterpState(setup: MachineSetup): InterpState {
   return s;
 }
 
+/** 상태 깊은 복사 (MDI·연속 실행에서 이전 상태를 이어받을 때) */
+export function cloneInterpState(s: InterpState): InterpState {
+  return {
+    ...s,
+    g92Shift: copy(s.g92Shift),
+    cutter: { ...s.cutter },
+    cycle: s.cycle ? { ...s.cycle } : undefined,
+    transform: {
+      ...(s.transform.scaling && {
+        scaling: { center: copy(s.transform.scaling.center), factors: copy(s.transform.scaling.factors) },
+      }),
+      ...(s.transform.rotation && { rotation: { ...s.transform.rotation } }),
+    },
+    programmed: copy(s.programmed),
+    machine: copy(s.machine),
+  };
+}
+
 /** 작업 좌표계 원점 + G92 이동량 + 공구 길이 보정 (기계 좌표 = 변환된 프로그램 좌표 + 이 값) */
 function offsetVector(s: InterpState, setup: MachineSetup): Vec3 {
   const w = setup.workOffsets[s.workOffset];

@@ -1,6 +1,7 @@
 /** 인터프리터 입력(기계 설정)과 출력(타임라인) 타입 */
 
 import type { Diagnostic, Plane, Vec3 } from '../types';
+import type { InterpState } from './state';
 
 export type WorkOffsetName = 'G54' | 'G55' | 'G56' | 'G57' | 'G58' | 'G59';
 export const WORK_OFFSET_NAMES: readonly WorkOffsetName[] = ['G54', 'G55', 'G56', 'G57', 'G58', 'G59'];
@@ -142,4 +143,6 @@ export interface InterpResult {
   totalTimeSec: number;
   /** M30/M02 로 정상 종료했는지 */
   completed: boolean;
+  /** 실행을 마친 뒤의 모달 상태·위치 (다음 실행에 이어 쓸 수 있다) */
+  finalState: InterpState;
 }

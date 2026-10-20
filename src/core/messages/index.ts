@@ -9,3 +9,4 @@ export * from './syntax';
 export * from './check';
 export * from './interp';
 export * from './collision';
+export * from './controller';

@@ -45,6 +45,18 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
     return;
   }
   if (!sim || msg.generation !== generation) return;
-  if (msg.type === 'cutTo') finish(sim.cutTo(msg.index, msg.fraction));
-  else finish(sim.runToEnd());
+  switch (msg.type) {
+    case 'cutTo':
+      finish(sim.cutTo(msg.index, msg.fraction));
+      break;
+    case 'runToEnd':
+      finish(sim.runToEnd());
+      break;
+    case 'append':
+      sim.append(msg.motions);
+      break;
+    case 'skipTo':
+      sim.skipTo(msg.index);
+      break;
+  }
 };

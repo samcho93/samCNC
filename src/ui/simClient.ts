@@ -39,6 +39,28 @@ export class SimClient {
     this.send({ type: 'runToEnd', generation: this.generation });
   }
 
+  /**
+   * 이동 덧붙이기·건너뛰기는 응답이 없고 순서가 중요하므로 바로 보낸다.
+   * (대기 중인 절삭 요청은 그 뒤에 처리된다 — 워커는 메시지를 순서대로 처리한다)
+   */
+  append(motions: Motion[]): void {
+    this.flushPending();
+    this.worker.postMessage({ type: 'append', generation: this.generation, motions } satisfies ToWorker);
+  }
+
+  skipTo(index: number): void {
+    this.flushPending();
+    this.worker.postMessage({ type: 'skipTo', generation: this.generation, index } satisfies ToWorker);
+  }
+
+  /** 대기 중인 절삭 요청을 버리지 않고 먼저 보낸다 (덧붙이기 전에 앞 이동을 다 깎도록) */
+  private flushPending(): void {
+    const next = this.pending;
+    if (!next) return;
+    this.pending = undefined;
+    this.worker.postMessage(next);
+  }
+
   dispose(): void {
     this.worker.terminate();
   }

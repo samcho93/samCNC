@@ -1,16 +1,17 @@
 /**
- * 1단계 NC 에디터 화면: 에디터 + 검사 결과 + 공구 경로 뷰어.
+ * 앱 셸: NC 에디터 화면(에디터 + 검사 결과 + 공구 경로·모의 가공)과 가상 컨트롤러 화면.
  * 블록 ↔ 경로 양방향 연결: 에디터 줄 선택 → 경로 강조, 경로 클릭 → 에디터 줄 선택.
  */
 
 import { checkProgram, type CheckResult } from '../core/check';
-import { defaultSetup, interpret, isMotion, type MachineSetup } from '../core/interp';
+import { interpret, isMotion } from '../core/interp';
 import { CheckCode, InterpCode } from '../core/messages';
 import { collisionDiagnostic, collisionDiagnostics } from '../core/sim/collision/report';
 import { checkTravel } from '../core/sim/collision/travel';
-import { DEFAULT_CELL_SIZE_MM, type SimSetup } from '../core/sim/mill/simulator';
 import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
+import { ConfigStore } from './config';
+import { ControllerScreen } from './controller/screen';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
 import { SimClient } from './simClient';
@@ -21,37 +22,10 @@ import { STRINGS } from './strings';
 const RECHECK_DELAY_MS = 400;
 const STORAGE_KEY = 'vcnc.editor.program';
 
-/**
- * 가상 컨트롤러 모드(1단계 7번)가 생기기 전까지 쓰는 시연용 설정.
- * 작업 원점은 기계 원점에서 X-250 Y-150 Z-400 위치, 공구 길이 H1=100 H2=120, 반경 D1=5
- */
-function demoSetup(): MachineSetup {
-  const s = defaultSetup();
-  s.workOffsets.G54 = { x: -250, y: -150, z: -400 };
-  s.lengthOffsets = { 1: 100, 2: 120 };
-  s.radiusOffsets = { 1: 5 };
-  return s;
-}
-
-/**
- * 시연용 소재와 공구 목록 (작업 좌표 기준). 공구 길이는 H 보정값과 같게 두었다.
- * 소재 X-5~85 Y-5~65 Z-20~0, T1 플랫 D10 (길이 100), T2 드릴 D6 (길이 120)
- */
-function demoSimSetup(): SimSetup {
-  return {
-    stock: { min: { x: -5, y: -5, z: -20 }, max: { x: 85, y: 65, z: 0 } },
-    stockWorkOffset: 'G54',
-    tools: {
-      1: { kind: 'flat', diameter: 10, length: 100, fluteLength: 25, name: 'FLAT D10' },
-      2: { kind: 'drill', diameter: 6, length: 120, fluteLength: 40, name: 'DRILL D6' },
-    },
-    cellSize: DEFAULT_CELL_SIZE_MM,
-  };
-}
-
 export function mountApp(root: HTMLElement): void {
-  const setup = demoSetup();
-  const simSetup = demoSimSetup();
+  const store = new ConfigStore();
+  const setup = store.config.setup;
+  const simSetup = store.config.sim;
   root.innerHTML = '';
   root.className = 'app';
 
@@ -60,7 +34,11 @@ export function mountApp(root: HTMLElement): void {
   const title = h('div', 'app-title');
   title.append(text('h1', STRINGS.appTitle), text('span', STRINGS.appSubtitle, 'app-subtitle'));
   const infoBtn = button(STRINGS.infoButton, () => dialog.showModal());
-  header.append(title, infoBtn);
+  const tabs = h('nav', 'screen-tabs');
+  const editorTab = button(STRINGS.screenEditor, () => showScreen('editor'));
+  const controllerTab = button(STRINGS.screenController, () => showScreen('controller'));
+  tabs.append(editorTab, controllerTab);
+  header.append(title, tabs, infoBtn);
 
   // 왼쪽: 에디터 + 검사 결과
   const left = h('section', 'panel panel-left');
@@ -95,7 +73,28 @@ export function mountApp(root: HTMLElement): void {
   main.append(left, right);
 
   const dialog = buildInfoDialog();
-  root.append(header, main, dialog);
+  const controllerHost = h('main', 'app-main controller-host');
+  controllerHost.hidden = true;
+  root.append(header, main, controllerHost, dialog);
+
+  // 화면 전환: NC 에디터(작성·검증) ↔ 가상 컨트롤러(조작 훈련)
+  let controllerScreen: ControllerScreen | undefined;
+  const showScreen = (which: 'editor' | 'controller'): void => {
+    const toController = which === 'controller';
+    main.hidden = toController;
+    controllerHost.hidden = !toController;
+    editorTab.classList.toggle('active', !toController);
+    controllerTab.classList.toggle('active', toController);
+    if (toController) {
+      // WebGL 화면은 처음 열 때 만든다
+      controllerScreen ??= new ControllerScreen(controllerHost, store);
+      controllerScreen.setProgram(editor.value);
+      controllerScreen.show();
+    } else {
+      controllerScreen?.hide();
+    }
+  };
+  editorTab.classList.add('active');
 
   // 부품 연결
   const editor = new NcEditor(editorHost);
@@ -202,6 +201,11 @@ export function mountApp(root: HTMLElement): void {
   };
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // 컨트롤러에서 작업 좌표계·공구 보정을 바꾸면 에디터의 경로·모의 가공도 다시 계산한다
+  store.onChange(() => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(runProgram, RECHECK_DELAY_MS);
+  });
   editor.onChange = (value) => {
     saveProgram(value);
     if (timer !== undefined) clearTimeout(timer);

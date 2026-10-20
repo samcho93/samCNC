@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultSetup } from '../../../src/core/interp';
+import { parseProgram } from '../../../src/core/gcode/parser';
+import { defaultSetup, interpret } from '../../../src/core/interp';
 import { InterpCode } from '../../../src/core/messages';
 import squarePocket from '../../fixtures/mill/square-pocket.nc?raw';
 import { codes, ends, motions, pt, run } from './helpers';
@@ -274,5 +275,18 @@ describe('회귀: 샘플 프로그램', () => {
     const cutTime = cuts.reduce((sum, m) => sum + m.timeSec, 0);
     expect(cutTime).toBeCloseTo(((7 + Math.hypot(5, 5) + 40) / 100) * 60);
     expect(cuts.every((m) => m.ctx.tool === 1 && m.ctx.spindleDir === 'cw' && m.ctx.coolant)).toBe(true);
+  });
+});
+
+describe('이어서 실행 (MDI·연속 운전)', () => {
+  it('이전 실행의 최종 상태(모달·위치)에서 이어 간다', () => {
+    const first = run('G91 G00 X10.\nT03 M06\nM30');
+    const parse = parseProgram('G00 X5.\nM30');
+    const second = interpret(parse, defaultSetup(), first.finalState);
+    // G91 이 이어져서 X10 → X15
+    expect(motions(second)[0]?.end.x).toBe(15);
+    expect(motions(second)[0]?.ctx.tool).toBe(3);
+    // 넘긴 상태는 바뀌지 않는다
+    expect(first.finalState.machine.x).toBe(10);
   });
 });

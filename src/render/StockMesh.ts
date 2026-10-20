@@ -40,6 +40,24 @@ export class StockMesh {
     this.updateSkirt();
   }
 
+  /** (x, y) 중심 반경 radius 안 소재의 가장 높은 윗면 Z. 소재 밖이면 undefined */
+  maxHeightUnder(x: number, y: number, radius: number): number | undefined {
+    const { originX, originY, cell, nx, ny } = this.grid;
+    const i0 = Math.max(0, Math.floor((x - radius - originX) / cell));
+    const i1 = Math.min(nx - 1, Math.floor((x + radius - originX) / cell));
+    const j0 = Math.max(0, Math.floor((y - radius - originY) / cell));
+    const j1 = Math.min(ny - 1, Math.floor((y + radius - originY) / cell));
+    let best: number | undefined;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        if (Math.hypot(this.x(i) - x, this.y(j) - y) > radius) continue;
+        const v = this.heights[j * nx + i];
+        if (v !== undefined && (best === undefined || v > best)) best = v;
+      }
+    }
+    return best;
+  }
+
   dispose(): void {
     for (const child of this.object.children) {
       if (child instanceof THREE.Mesh) {
