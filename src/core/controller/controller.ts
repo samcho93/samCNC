@@ -21,6 +21,8 @@ export interface ControllerOptions {
   tools: ToolTable;
   /** 전원 투입 시 기계 위치 (원점 복귀 전) */
   powerOnPosition: Vec3;
+  /** 전원 투입 때 주축에 꽂혀 있는 공구 (없으면 빈 주축) */
+  powerOnTool?: number;
   sink: MotionSink;
 }
 
@@ -62,6 +64,7 @@ export class Controller extends CncController<InterpState> {
     super({ kernel: millKernel(opts.setup), powerOnPosition: opts.powerOnPosition, sink: opts.sink });
     this.setup = opts.setup;
     this.tools = opts.tools;
+    if (opts.powerOnTool !== undefined) this.state.tool = opts.powerOnTool;
   }
 
   setWorkOffset(name: WorkOffsetName, axis: AxisKey, value: number): void {

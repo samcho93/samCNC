@@ -53,7 +53,7 @@ export interface ControllerSpec {
 
 export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
   const { setup, sim } = store.config;
-  const c = new Controller({ setup, tools: sim.tools, powerOnPosition: POWER_ON_POSITION, sink });
+  const c = new Controller({ setup, tools: sim.tools, powerOnPosition: POWER_ON_POSITION, powerOnTool: 1, sink });
   return {
     controller: c,
     lathe: false,
@@ -71,7 +71,7 @@ export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
 
 export function latheSpec(store: LatheConfigStore, sink: MotionSink): ControllerSpec {
   const { setup, sim } = store.config;
-  const c = new LatheController({ setup, powerOnPosition: LATHE_POWER_ON_POSITION, sink });
+  const c = new LatheController({ setup, powerOnPosition: LATHE_POWER_ON_POSITION, powerOnTool: 1, sink });
   return {
     controller: c,
     lathe: true,

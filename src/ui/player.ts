@@ -232,6 +232,8 @@ export class SimPlayer {
       return;
     }
     this.seek(target);
+    const m = this.motions()[Math.min(motionCursorAt(this.pb, this.t).index, this.motions().length - 1)];
+    if (m && this.deps.visuals.spin(dt, m.ctx.spindleRpm, m.ctx.spindleDir)) this.deps.viewer.requestRender();
     requestAnimationFrame((n) => this.frame(n));
   }
 

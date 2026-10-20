@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Motion } from '../core/interp/types';
 import { buildPathData, motionPolyline, motionsOfBlock, type PathData } from './pathData';
 import { THEME } from './theme';
@@ -20,6 +21,8 @@ const DASH_MM = 2;
 const GAP_MM = 1.5;
 /** 화면 맞춤 여유 배율 */
 const FIT_MARGIN = 1.3;
+/** 환경 조명 흐림 정도 (금속 반사를 부드럽게) */
+const ENVIRONMENT_BLUR = 0.04;
 /** 경로가 없을 때 기본으로 보여줄 크기 [mm] */
 const DEFAULT_VIEW_SIZE_MM = 100;
 
@@ -48,6 +51,7 @@ export class PathViewer {
   /** 소재·공구 등 경로 외 물체 */
   private readonly extraGroup = new THREE.Group();
   private focusObject: THREE.Object3D | undefined;
+  private extraFocus: THREE.Object3D[] = [];
   /**
    * 모든 내용(경로·소재·공구·격자)을 담는 그릇. 선반 모드에서는 선반 좌표(x 반경, z 축)를
    * 화면 좌표로 돌린다: 선반 Z → 화면 오른쪽, 선반 X → 화면 위.
@@ -76,6 +80,10 @@ export class PathViewer {
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(0.4, -0.6, 1);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
+    // 금속 재질(공구·홀더)용 환경 조명. 램버트 재질(소재)에는 영향이 없다
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), ENVIRONMENT_BLUR).texture;
+    pmrem.dispose();
     this.content.add(this.workOrigin, this.extraGroup, this.pathGroup, this.highlightGroup);
     this.scene.add(this.content);
     this.renderer.localClippingEnabled = true;
@@ -205,6 +213,17 @@ export class PathViewer {
     this.focusObject = object;
   }
 
+  /** 화면 맞춤에 소재와 함께 넣을 물체 (가상 컨트롤러의 공구: 원점 복귀 위치처럼 멀리 있어도 보이게) */
+  setExtraFocus(objects: THREE.Object3D[]): void {
+    this.extraFocus = objects;
+  }
+
+  /** 한 점(내용 좌표: 머시닝센터는 기계 좌표, 선반은 선반 좌표)을 가운데에 두고 size [mm] 범위를 보인다 */
+  focusPoint(p: { x: number; y: number; z: number }, size: number): void {
+    const center = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.content.matrixWorld);
+    this.frame(center, size);
+  }
+
   /** 가공 영역(절삭 이동 + 소재)이 보이도록 맞춘다. 절삭 이동이 없으면 경로 전체 */
   fit(): void {
     const box = new THREE.Box3();
@@ -214,9 +233,13 @@ export class PathViewer {
       box.union(local.applyMatrix4(this.content.matrixWorld));
     }
     if (this.focusObject) box.union(new THREE.Box3().setFromObject(this.focusObject));
+    for (const o of this.extraFocus) box.union(new THREE.Box3().setFromObject(o));
     const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
     const dims = box.isEmpty() ? undefined : box.getSize(new THREE.Vector3());
-    const size = dims ? Math.max(dims.x, dims.y, dims.z, 1) : DEFAULT_VIEW_SIZE_MM;
+    this.frame(center, dims ? Math.max(dims.x, dims.y, dims.z, 1) : DEFAULT_VIEW_SIZE_MM);
+  }
+
+  private frame(center: THREE.Vector3, size: number): void {
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     this.controls.target.copy(center);
     this.camera.position.copy(center).addScaledVector(dir, size * 4);

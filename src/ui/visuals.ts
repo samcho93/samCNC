@@ -36,8 +36,26 @@ export interface MachineVisuals {
   createStock(grid: GridInfo, heights: Float32Array): StockVisual;
   /** 공구 번호의 모델로 바꾸고, 기계 좌표 위치에 실제 공구를 놓는다 */
   placeTool(tool: number, machine: Vec3): void;
+  /**
+   * 주축 회전 표시: 실제 시간 dt [s] 동안 회전수 rpm, 방향 dir 로 돌린다 (머시닝센터는 공구, 선반은 소재·척).
+   * 돌렸으면 true (화면을 다시 그려야 한다). 화면 회전 속도는 눈으로 볼 수 있게 상한을 둔다.
+   */
+  spin(dt: number, rpm: number, dir: string): boolean;
+  /** 실제 공구 끝 위치 (보기 좌표: 머시닝센터는 기계 좌표, 선반은 선반 좌표) */
+  tipPosition(tool: number, machine: Vec3): Vec3;
   /** 소재가 준비됐을 때 보기 조정 (격자 높이 등) */
   onStockReady(viewer: PathViewer, grid: GridInfo): void;
+}
+
+/** 화면에 보이는 최대 회전 속도 [회전/s] (실제 회전수 그대로면 프레임 사이에 너무 많이 돌아 멈춰 보인다) */
+const MAX_VISUAL_REV_PER_S = 4;
+const SECONDS_PER_MINUTE = 60;
+
+/** dt 동안 화면에서 돌릴 각도 (방향 부호 없음) */
+function spinAngle(dt: number, rpm: number, dir: string): number {
+  if (dir !== 'cw' && dir !== 'ccw') return 0;
+  const rps = Math.min(Math.abs(rpm) / SECONDS_PER_MINUTE, MAX_VISUAL_REV_PER_S);
+  return 2 * Math.PI * rps * dt;
 }
 
 /** 격자를 소재 바닥보다 이만큼 아래에 둔다 [mm] */
@@ -67,18 +85,27 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>):
       tool.setTool(sim.tools[n]);
       tool.setPosition(m.x, m.y, m.z);
     },
+    spin: (dt, rpm, dir) => {
+      const a = spinAngle(dt, rpm, dir);
+      // M03(정회전) = 주축 쪽(위)에서 볼 때 시계 방향 = Z 축 둘레 − 방향
+      if (a > 0) tool.rotate(dir === 'cw' ? -a : a);
+      return a > 0;
+    },
+    tipPosition: (n, m) => ({ x: m.x, y: m.y, z: m.z - (config().sim.tools[n]?.length ?? 0) }),
     onStockReady: (viewer, grid) => viewer.setGridZ(grid.bottom - GRID_BELOW_STOCK_MM),
   };
 }
 
 export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>): MachineVisuals {
   const tool = new LatheToolModel();
+  let stock: LatheStockMesh | undefined;
   return {
     toolObject: tool.object,
     config,
     createStock: (grid, heights) => {
       const sim: LatheSimSetup = config().sim;
       const mesh = new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin);
+      stock = mesh;
       return {
         object: mesh.object,
         applyPatch: (rect, data) => mesh.applyPatch(rect, data),
@@ -94,10 +121,18 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
       };
     },
     placeTool: (n, m) => {
-      tool.setTool(config().sim.tools[n]);
-      const tip = latheTip(config().sim, n, m);
-      tool.setPosition(tip.x, 0, tip.z);
+      // 터렛 전체를 터렛 기준점(기계 좌표)에 놓고, 선택한 공구가 주축을 보게 돌린다
+      tool.setTools(config().sim.tools);
+      tool.setActive(n);
+      tool.setPosition(m.x, 0, m.z);
     },
+    spin: (dt, rpm, dir) => {
+      const a = spinAngle(dt, rpm, dir);
+      // M03(정회전) = 주축대 쪽에서 심압대 쪽(+Z)을 볼 때 시계 방향 = Z 축 둘레 + 방향
+      if (a > 0) stock?.rotate(dir === 'cw' ? a : -a);
+      return a > 0 && stock !== undefined;
+    },
+    tipPosition: (n, m) => latheTip(config().sim, n, m),
     onStockReady: () => undefined,
   };
 }

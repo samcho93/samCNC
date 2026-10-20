@@ -1,25 +1,49 @@
 /**
- * 공구 모델 (자체 제작 단순 형상): 날부 + 생크 + 홀더. 기준점은 주축 게이지 라인.
- * 실제 공구 길이만큼 아래가 공구 끝이다.
+ * 머시닝센터 공구 모델 (자체 제작 범용 형상): 나선 날부 + 생크 + 콜릿 홀더 + 주축 머리.
+ * 기준점은 주축 게이지 라인(z = 0). 공구는 아래로 실제 공구 길이만큼, 홀더는 위로 홀더 길이만큼
+ * (절삭 시뮬레이션의 홀더 충돌 판정과 같은 범위). 특정 제조사 홀더·공구 형상을 본뜨지 않는다.
  */
 
 import * as THREE from 'three';
 import { DEFAULT_HOLDER_DIAMETER_MM, DEFAULT_HOLDER_LENGTH_MM, holderOf, type ToolDef } from '../core/sim/mill/tool';
-import { THEME } from './theme';
+import { fluteGeometry, revolve, type FluteParams } from './fluteGeometry';
+import { disposeObject, metal } from './materials';
 
-const RADIAL_SEGMENTS = 24;
+/** 날 수·나선각 (표시용 일반값) */
+const END_MILL_FLUTES = 4;
+const BALL_FLUTES = 2;
+const DRILL_FLUTES = 2;
+const END_MILL_HELIX_DEG = 35;
+const DRILL_HELIX_DEG = 30;
+/** 생크가 날부보다 이만큼 가늘다 (날 지름 대비) */
+const SHANK_RATIO = 0.96;
+/** 주축 머리 반경·높이 [mm] */
+const SPINDLE_RADIUS_MM = 60;
+const SPINDLE_HEIGHT_MM = 140;
 
 export class ToolModel {
   readonly object = new THREE.Group();
+  /** 주축과 함께 도는 부분 (홀더·공구). 주축 머리는 돌지 않는다 */
+  private readonly rotor = new THREE.Group();
   private current: ToolDef | undefined;
+  private built = false;
 
-  /** 공구가 바뀌면 다시 만든다. undefined 면 홀더만 */
+  /** 공구가 바뀌면 다시 만든다. undefined 면 홀더 없이 주축 머리만 (공구를 꽂지 않은 상태) */
   setTool(tool: ToolDef | undefined): void {
-    if (tool === this.current) return;
+    if (this.built && tool === this.current) return;
+    this.built = true;
     this.current = tool;
-    this.disposeChildren();
-    this.object.add(this.holder(tool));
-    if (tool) this.object.add(...this.cutter(tool));
+    this.clear();
+    const holder = tool ? holderOf(tool) : { diameter: DEFAULT_HOLDER_DIAMETER_MM, length: DEFAULT_HOLDER_LENGTH_MM };
+    this.object.add(spindle(tool ? holder.length : 0), this.rotor);
+    if (!tool) return;
+    this.rotor.add(holderMesh(holder.diameter, holder.length, tool.diameter / 2));
+    this.rotor.add(...cutter(tool));
+  }
+
+  /** 주축 회전: angle [rad] 만큼 Z 축 둘레로 (위에서 볼 때 + 가 반시계) */
+  rotate(angle: number): void {
+    this.rotor.rotation.z += angle;
   }
 
   setPosition(x: number, y: number, z: number): void {
@@ -27,70 +51,94 @@ export class ToolModel {
   }
 
   dispose(): void {
-    this.disposeChildren();
+    this.clear();
   }
 
-  private holder(tool: ToolDef | undefined): THREE.Mesh {
-    const { diameter, length } = tool
-      ? holderOf(tool)
-      : { diameter: DEFAULT_HOLDER_DIAMETER_MM, length: DEFAULT_HOLDER_LENGTH_MM };
-    const g = new THREE.CylinderGeometry(diameter / 2, diameter / 2, length, RADIAL_SEGMENTS);
-    const m = upright(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: THEME.holder })));
-    m.position.z = length / 2;
-    return m;
-  }
-
-  private cutter(tool: ToolDef): THREE.Mesh[] {
-    const r = tool.diameter / 2;
-    const flute = Math.min(tool.fluteLength, tool.length);
-    const shank = tool.length - flute;
-    const fluteMat = new THREE.MeshLambertMaterial({ color: THEME.toolFlute });
-    const shankMat = new THREE.MeshLambertMaterial({ color: THEME.toolShank });
-    const parts: THREE.Mesh[] = [];
-
-    // 공구 끝 모양에 따라 날부 아래쪽 높이를 정한다
-    let tipHeight = 0;
-    if (tool.kind === 'ball') {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(r, RADIAL_SEGMENTS, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), fluteMat);
-      s.rotation.x = Math.PI / 2;
-      s.position.z = -tool.length + r;
-      parts.push(s);
-      tipHeight = r;
-    } else if (tool.kind === 'drill') {
-      const half = ((tool.pointAngleDeg ?? 118) / 2) * (Math.PI / 180);
-      tipHeight = r / Math.tan(half);
-      const cone = upright(new THREE.Mesh(new THREE.ConeGeometry(r, tipHeight, RADIAL_SEGMENTS), fluteMat));
-      cone.rotation.x = -Math.PI / 2; // 뾰족한 쪽이 아래
-      cone.position.z = -tool.length + tipHeight / 2;
-      parts.push(cone);
+  private clear(): void {
+    for (const child of [...this.rotor.children]) {
+      this.rotor.remove(child);
+      disposeObject(child);
     }
-
-    const fluteBody = Math.max(0.1, flute - tipHeight);
-    const body = upright(new THREE.Mesh(new THREE.CylinderGeometry(r, r, fluteBody, RADIAL_SEGMENTS), fluteMat));
-    body.position.z = -tool.length + tipHeight + fluteBody / 2;
-    parts.push(body);
-
-    if (shank > 0) {
-      const s = upright(new THREE.Mesh(new THREE.CylinderGeometry(r, r, shank, RADIAL_SEGMENTS), shankMat));
-      s.position.z = -shank / 2;
-      parts.push(s);
-    }
-    return parts;
-  }
-
-  private disposeChildren(): void {
     for (const child of [...this.object.children]) {
       this.object.remove(child);
-      if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
-        (child.material as THREE.Material).dispose();
-      }
+      if (child !== this.rotor) disposeObject(child);
     }
   }
 }
 
-/** Three.js 원기둥은 Y 축 방향이므로 Z 축(위쪽)으로 세운다 */
-function upright<T extends THREE.Mesh>(mesh: T): T {
-  mesh.rotation.x = Math.PI / 2;
-  return mesh;
+function fluteParams(tool: ToolDef, length: number): FluteParams {
+  const radius = tool.diameter / 2;
+  switch (tool.kind) {
+    case 'drill':
+      return { radius, length, flutes: DRILL_FLUTES, helixDeg: DRILL_HELIX_DEG, tip: 'drill', pointAngleDeg: tool.pointAngleDeg ?? 118 };
+    case 'ball':
+      return { radius, length, flutes: BALL_FLUTES, helixDeg: END_MILL_HELIX_DEG, tip: 'ball' };
+    case 'bull':
+      return { radius, length, flutes: END_MILL_FLUTES, helixDeg: END_MILL_HELIX_DEG, tip: 'bull', cornerRadius: tool.cornerRadius ?? 0 };
+    case 'flat':
+      return { radius, length, flutes: END_MILL_FLUTES, helixDeg: END_MILL_HELIX_DEG, tip: 'flat' };
+  }
+}
+
+/** 날부 (공구 끝 z = −length) + 생크 (게이지 라인까지) */
+function cutter(tool: ToolDef): THREE.Mesh[] {
+  const flute = Math.min(tool.fluteLength, tool.length);
+  const fluteMesh = new THREE.Mesh(fluteGeometry(fluteParams(tool, flute)), metal(tool.kind === 'drill' ? 'carbide' : 'coated'));
+  fluteMesh.position.z = -tool.length;
+  const parts = [fluteMesh];
+  const shank = tool.length - flute;
+  if (shank > 0) {
+    const r = (tool.diameter / 2) * SHANK_RATIO;
+    const chamfer = Math.min(0.5, shank / 4);
+    // 날부 끝의 목(살짝 가는 부분) → 생크
+    const g = revolve([
+      [0, -shank],
+      [r * 0.9, -shank],
+      [r, -shank + chamfer],
+      [r, 0],
+      [0, 0],
+    ]);
+    parts.push(new THREE.Mesh(g, metal('carbide', THREE.DoubleSide)));
+  }
+  return parts;
+}
+
+/** 콜릿 홀더: 너트(아래) → 몸통 → V 홈 플랜지(위). 아래면 = 게이지 라인 */
+function holderMesh(diameter: number, length: number, toolRadius: number): THREE.Group {
+  const R = diameter / 2;
+  const nutH = Math.min(16, length * 0.35);
+  const flangeH = Math.min(14, length * 0.3);
+  const g = new THREE.Group();
+  const nut = revolve([
+    [toolRadius * 1.02, 0],
+    [R * 0.9, 0],
+    [R, 1.5],
+    [R, nutH - 1.5],
+    [R * 0.9, nutH],
+    [toolRadius * 1.02, nutH],
+  ]);
+  const body = revolve([
+    [R * 0.78, nutH],
+    [R * 0.92, length - flangeH],
+    [R * 1.3, length - flangeH],
+    [R * 1.3, length - flangeH * 0.65],
+    [R * 1.18, length - flangeH * 0.5],
+    [R * 1.3, length - flangeH * 0.35],
+    [R * 1.3, length],
+    [R * 0.5, length],
+  ]);
+  g.add(new THREE.Mesh(nut, metal('steel', THREE.DoubleSide)), new THREE.Mesh(body, metal('blackOxide', THREE.DoubleSide)));
+  return g;
+}
+
+/** 주축 머리 (도장): 홀더 위쪽 */
+function spindle(bottom: number): THREE.Mesh {
+  const g = revolve([
+    [SPINDLE_RADIUS_MM * 0.55, bottom],
+    [SPINDLE_RADIUS_MM * 0.95, bottom],
+    [SPINDLE_RADIUS_MM, bottom + 4],
+    [SPINDLE_RADIUS_MM, bottom + SPINDLE_HEIGHT_MM],
+    [0, bottom + SPINDLE_HEIGHT_MM],
+  ]);
+  return new THREE.Mesh(g, metal('painted', THREE.DoubleSide));
 }

@@ -11,17 +11,23 @@ import type { LatheStock } from '../core/lathe/types';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
+import { disposeObject } from './materials';
 import { THEME } from './theme';
 
 /** 둘레 분할 수 (저사양 PC 고려) */
 const SEGMENTS = 48;
 const CUT_EPSILON_MM = 1e-3;
+/** 척 조: 개수, 폭, 깊이(Z), 바깥 끝 (척 반경 비율) */
+const JAWS = 3;
+const JAW_WIDTH_MM = 18;
+const JAW_DEPTH_MM = 14;
+const JAW_REACH = 0.85;
 
 export class LatheStockMesh {
   readonly object = new THREE.Group();
   private readonly heights: Float32Array;
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  private readonly chuck: THREE.Mesh;
+  private readonly chuck: THREE.Group;
   private readonly uncut = new THREE.Color(THEME.stock);
   private readonly cut = new THREE.Color(THEME.stockCut);
   private readonly profileCount: number;
@@ -39,7 +45,6 @@ export class LatheStockMesh {
     this.object.add(this.mesh, this.chuck);
     // 단면 보기에서 잘라 보일 물체
     this.mesh.userData.sectionable = true;
-    this.chuck.userData.sectionable = true;
     this.object.position.set(origin.x, origin.y, origin.z);
   }
 
@@ -59,6 +64,11 @@ export class LatheStockMesh {
     }
   }
 
+  /** 주축 회전: 소재·척을 주축(Z) 둘레로 angle [rad] 만큼 */
+  rotate(angle: number): void {
+    this.object.rotation.z += angle;
+  }
+
   /** 소재 좌표(끝면 Z0, 중심선 r0)의 공구 끝과 소재 사이 거리 */
   gaps(r: number, z: number): LatheGaps {
     return latheGaps(this.grid, this.heights, r, z);
@@ -67,8 +77,7 @@ export class LatheStockMesh {
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
-    this.chuck.geometry.dispose();
-    (this.chuck.material as THREE.Material).dispose();
+    disposeObject(this.chuck);
   }
 
   /** 꺾은선 점 k 의 (반경, z) */
@@ -156,17 +165,35 @@ export class LatheStockMesh {
   }
 }
 
-function buildChuck(stock: LatheStock): THREE.Mesh {
+/** 척 몸통 + 조 3개 (조의 앞면 = 척 면, 시뮬레이션의 척 영역과 같은 면) */
+function buildChuck(stock: LatheStock): THREE.Group {
   const outer = stock.chuckDiameter / 2;
   const inner = stock.diameter / 2;
+  const jawDepth = Math.min(JAW_DEPTH_MM, stock.chuckLength / 2);
   const shape = new THREE.Shape();
   shape.absarc(0, 0, outer, 0, Math.PI * 2, false);
   const hole = new THREE.Path();
   hole.absarc(0, 0, inner, 0, Math.PI * 2, true);
   shape.holes.push(hole);
-  const geom = new THREE.ExtrudeGeometry(shape, { depth: stock.chuckLength, bevelEnabled: false, curveSegments: SEGMENTS });
-  const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.chuck, side: THREE.DoubleSide }));
-  // 척 면(−stickOut)에서 −Z 쪽으로
-  mesh.position.z = -stock.stickOut - stock.chuckLength;
-  return mesh;
+  const geom = new THREE.ExtrudeGeometry(shape, { depth: stock.chuckLength - jawDepth, bevelEnabled: false, curveSegments: SEGMENTS });
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.chuck, side: THREE.DoubleSide }));
+  // 척 면(−stickOut)에서 −Z 쪽으로 (앞쪽 jawDepth 는 조만 있다)
+  body.position.z = -stock.stickOut - stock.chuckLength;
+  body.userData.sectionable = true;
+  group.add(body);
+  const jawLen = outer * JAW_REACH - inner;
+  for (let k = 0; k < JAWS; k++) {
+    const jaw = new THREE.Mesh(
+      new THREE.BoxGeometry(jawLen, JAW_WIDTH_MM, jawDepth),
+      new THREE.MeshLambertMaterial({ color: THEME.chuckJaw }),
+    );
+    const a = (k * 2 * Math.PI) / JAWS;
+    const rc = inner + jawLen / 2;
+    jaw.position.set(rc * Math.cos(a), rc * Math.sin(a), -stock.stickOut - jawDepth / 2);
+    jaw.rotation.z = a;
+    jaw.userData.sectionable = true;
+    group.add(jaw);
+  }
+  return group;
 }

@@ -19,6 +19,8 @@ import type { AnyController, ControllerSpec } from './spec';
 const MAX_FRAME_DT_S = 0.1;
 /** 시뮬레이션 시간 배율 선택지 */
 const TIME_SCALES = [1, 2, 5, 10, 20] as const;
+/** "공구 보기" 의 화면 범위 [mm] */
+const TOOL_VIEW_SIZE_MM = 120;
 /** 표시용 반올림 자릿수 */
 const TOUCH_DIGITS = 3;
 /** 이보다 가까우면 거리 표시를 강조한다 [mm] */
@@ -69,6 +71,7 @@ export class ControllerScreen {
       this.viewer.setLatheMode(spec.lathe);
       if (spec.lathe) this.viewer.setWorkOrigin(spec.workOrigin.x, spec.workOrigin.y, spec.workOrigin.z);
       this.viewer.add(spec.visuals.toolObject);
+      this.viewer.setExtraFocus([spec.visuals.toolObject]);
       this.viewer.add(this.markers.object);
       this.viewer.onPick = () => undefined;
     } catch {
@@ -86,7 +89,10 @@ export class ControllerScreen {
           ['front', STRINGS.viewFront],
         ];
     for (const [dir, label] of views) toolbar.append(button(label, () => this.viewer?.setView(dir)));
-    toolbar.append(button(STRINGS.viewFit, () => this.viewer?.fit()));
+    toolbar.append(
+      button(STRINGS.viewFit, () => this.viewer?.fit()),
+      button(CTRL.viewTool, () => this.focusTool()),
+    );
     if (spec.lathe) {
       let section = false;
       const sectionBtn = button(STRINGS.viewSection, () => {
@@ -131,6 +137,8 @@ export class ControllerScreen {
       }
       if (fresh.length > 0) this.markers.setPoints(this.collisionPoints);
     };
+    // 첫 화면 맞춤(소재 준비 때)에 공구도 들어가도록 먼저 놓는다
+    spec.visuals.placeTool(this.controller.state.tool, this.controller.state.machine);
     this.startSimulation();
 
     // 보정값이 바뀌면 프로그램 경로 미리보기도 다시
@@ -171,6 +179,8 @@ export class ControllerScreen {
       this.spec.visuals.placeTool(c.state.tool, m);
       this.viewer?.requestRender();
     }
+    const live = c.liveContext();
+    if (this.spec.visuals.spin(dt, (live.spindleRpm * c.overrides.spindle) / 100, live.spindleDir)) this.viewer?.requestRender();
     if (c.version !== this.lastVersion) {
       this.lastVersion = c.version;
       this.display.update();
@@ -186,6 +196,12 @@ export class ControllerScreen {
     const prog = this.controller.program;
     if (!prog || !this.viewer) return;
     this.viewer.setMotions(this.spec.preview(prog));
+  }
+
+  /** 공구 끝을 가운데에 두고 가까이 (공구 보정 측정할 때) */
+  private focusTool(): void {
+    const c = this.controller;
+    this.viewer?.focusPoint(this.spec.visuals.tipPosition(c.state.tool, c.state.machine), TOOL_VIEW_SIZE_MM);
   }
 
   private timeScaleSelect(): HTMLElement {

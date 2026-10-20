@@ -19,6 +19,7 @@ export const THEME = {
   holder: 0x5b636b,
   /** 선반 척 */
   chuck: 0x6f7780,
+  chuckJaw: 0x9aa3ab,
   /** 충돌 위치 표시 */
   collision: 0xff2a2a,
 } as const;

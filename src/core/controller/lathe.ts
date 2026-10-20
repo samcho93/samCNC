@@ -29,6 +29,8 @@ export interface LatheControllerOptions {
   /** 공유 선반 설정 (작업 좌표계·공구 보정). 컨트롤러가 직접 고친다. */
   setup: LatheSetup;
   powerOnPosition: Vec3;
+  /** 전원 투입 때 터렛이 가리키는 공구 번호 (보정 번호는 0) */
+  powerOnTool?: number;
   sink: MotionSink;
 }
 
@@ -114,6 +116,7 @@ export class LatheController extends CncController<LatheState> {
   constructor(opts: LatheControllerOptions) {
     super({ kernel: latheKernel(opts.setup), powerOnPosition: opts.powerOnPosition, sink: opts.sink });
     this.setup = opts.setup;
+    if (opts.powerOnTool !== undefined) this.state.tool = opts.powerOnTool;
   }
 
   /** 공구 보정 표 값 입력 (X·마모 X 는 직경값, 가상 인선 번호는 0~9 정수) */

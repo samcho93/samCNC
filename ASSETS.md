@@ -5,7 +5,9 @@
 
 | 파일 | 종류 | 출처 / 제작자 | 라이선스 | 비고 |
 |---|---|---|---|---|
-| `src/render/ToolModel.ts` (코드로 생성) | 3D 공구·홀더 형상 | 자체 제작 (원기둥·원뿔·반구 조합) | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |
+| `src/render/ToolModel.ts`, `src/render/fluteGeometry.ts` (코드로 생성) | 머시닝센터 공구(나선 날 엔드밀·볼·코너 R·드릴)·콜릿 홀더·주축 머리 형상 | 자체 제작 (날 수·나선각만 일반값) | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |
 | `src/render/StockMesh.ts` (코드로 생성) | 3D 소재 메시 | 자체 제작 (높이맵) | 프로젝트 자체 | |
 | `src/assets/samples/**/*.nc` | 학습용 샘플 NC 프로그램 (머시닝센터 13개, 선반 18개) | 자체 작성 | 프로젝트 자체 | 목록·정답은 `docs/SAMPLES.md` |
-| `src/render/LatheStockMesh.ts`, `src/render/LatheToolModel.ts` (코드로 생성) | 선반 소재·척·공구(인서트·홀더·드릴·홈 바이트·나사 바이트) 형상 | 자체 제작 | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |
+| `src/render/LatheStockMesh.ts`, `src/render/LatheToolModel.ts`, `src/render/latheTools.ts` (코드로 생성) | 선반 소재·척(조 3개)·12 스테이션 터렛·공구(80°/35° 마름모 인서트·클램프·생크, 홈 바이트, 나사 바이트, 트위스트 드릴) 형상 | 자체 제작 | 프로젝트 자체 | 특정 제조사 형상이 아닌 범용 형상 |
+
+- 금속 재질의 환경 조명은 Three.js 예제의 `RoomEnvironment`(three 패키지에 포함, MIT)를 코드에서 생성해 씁니다. 별도 이미지 파일은 없습니다.
