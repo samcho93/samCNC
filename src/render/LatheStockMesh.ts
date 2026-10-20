@@ -23,6 +23,9 @@ const JAWS = 3;
 const JAW_WIDTH_MM = 18;
 const JAW_DEPTH_MM = 14;
 const JAW_REACH = 0.85;
+/** 계단형 조: 단 수, 단마다 줄어드는 깊이 비율 */
+const JAW_STEPS = 3;
+const JAW_STEP_DROP = 0.28;
 
 export class LatheStockMesh {
   readonly object = new THREE.Group();
@@ -170,35 +173,74 @@ export class LatheStockMesh {
   }
 }
 
-/** 척 몸통 + 조 3개 (조의 앞면 = 척 면, 시뮬레이션의 척 영역과 같은 면) */
+/**
+ * 척: 금속 몸통(앞면 볼트 6개·조 안내 홈) + 계단형 경질 조 3개.
+ * 조의 앞면 = 척 면(−stickOut) = 시뮬레이션의 척 영역 경계. 모든 부품은 userData.chuck 표시 (화면 맞춤에서 뺄 수 있게).
+ */
 function buildChuck(stock: LatheStock): THREE.Group {
   const outer = stock.chuckDiameter / 2;
   const inner = stock.diameter / 2;
+  const face = -stock.stickOut;
   const jawDepth = Math.min(JAW_DEPTH_MM, stock.chuckLength / 2);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x7c848b, metalness: 0.65, roughness: 0.38, side: THREE.DoubleSide });
+  const jawMat = new THREE.MeshStandardMaterial({ color: 0xbfc6cc, metalness: 0.85, roughness: 0.28 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b3035, metalness: 0.4, roughness: 0.6 });
+  const group = new THREE.Group();
+  const add = (m: THREE.Mesh): void => {
+    m.userData.sectionable = true;
+    m.userData.chuck = true;
+    group.add(m);
+  };
+
+  // 몸통 (앞쪽 jawDepth 는 조만 있다) + 앞면 모따기 링
   const shape = new THREE.Shape();
   shape.absarc(0, 0, outer, 0, Math.PI * 2, false);
   const hole = new THREE.Path();
   hole.absarc(0, 0, inner, 0, Math.PI * 2, true);
   shape.holes.push(hole);
-  const geom = new THREE.ExtrudeGeometry(shape, { depth: stock.chuckLength - jawDepth, bevelEnabled: false, curveSegments: SEGMENTS });
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.chuck, side: THREE.DoubleSide }));
-  // 척 면(−stickOut)에서 −Z 쪽으로 (앞쪽 jawDepth 는 조만 있다)
-  body.position.z = -stock.stickOut - stock.chuckLength;
-  body.userData.sectionable = true;
-  group.add(body);
-  const jawLen = outer * JAW_REACH - inner;
+  const body = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, { depth: stock.chuckLength - jawDepth, bevelEnabled: true, bevelThickness: 2, bevelSize: 2, bevelSegments: 2, curveSegments: SEGMENTS }),
+    bodyMat,
+  );
+  body.position.z = face - stock.chuckLength;
+  add(body);
+
+  const slotLen = outer - inner - 6;
   for (let k = 0; k < JAWS; k++) {
-    const jaw = new THREE.Mesh(
-      new THREE.BoxGeometry(jawLen, JAW_WIDTH_MM, jawDepth),
-      new THREE.MeshLambertMaterial({ color: THEME.chuckJaw }),
-    );
     const a = (k * 2 * Math.PI) / JAWS;
-    const rc = inner + jawLen / 2;
-    jaw.position.set(rc * Math.cos(a), rc * Math.sin(a), -stock.stickOut - jawDepth / 2);
-    jaw.rotation.z = a;
-    jaw.userData.sectionable = true;
-    group.add(jaw);
+    const rot = (m: THREE.Mesh, r: number, z: number): THREE.Mesh => {
+      m.position.set(r * Math.cos(a), r * Math.sin(a), z);
+      m.rotation.z = a;
+      return m;
+    };
+    // 조 안내 홈 (어두운 T 홈)
+    add(rot(new THREE.Mesh(new THREE.BoxGeometry(slotLen, JAW_WIDTH_MM + 8, 2), darkMat), inner + 3 + slotLen / 2, face - jawDepth - 0.5));
+    // 계단형 조: 안쪽(소재 쪽) 단이 가장 깊고, 바깥으로 갈수록 낮아진다
+    const jawLen = outer * JAW_REACH - inner;
+    const step = jawLen / JAW_STEPS;
+    for (let i = 0; i < JAW_STEPS; i++) {
+      const d = jawDepth * (1 - i * JAW_STEP_DROP);
+      add(rot(new THREE.Mesh(new THREE.BoxGeometry(step, JAW_WIDTH_MM, d), jawMat), inner + step * (i + 0.5), face - d / 2));
+    }
+    // 조 고정 볼트 2개
+    for (const r of [inner + jawLen * 0.55, inner + jawLen * 0.85]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3, 6), darkMat);
+      b.rotation.x = Math.PI / 2;
+      b.position.set(r * Math.cos(a), r * Math.sin(a), face - jawDepth * (1 - JAW_STEP_DROP * 2) + 1);
+      b.userData.sectionable = true;
+      b.userData.chuck = true;
+      group.add(b);
+    }
+  }
+  // 몸통 앞면 볼트 6개 (조 사이)
+  for (let k = 0; k < 6; k++) {
+    const a = ((k + 0.5) * Math.PI) / 3;
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 4, 6), darkMat);
+    b.rotation.x = Math.PI / 2;
+    b.position.set(outer * 0.78 * Math.cos(a), outer * 0.78 * Math.sin(a), face - jawDepth + 2);
+    b.userData.sectionable = true;
+    b.userData.chuck = true;
+    group.add(b);
   }
   return group;
 }

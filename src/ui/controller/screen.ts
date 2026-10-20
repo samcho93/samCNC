@@ -21,6 +21,10 @@ import type { AnyController, ControllerSpec } from './spec';
 const MAX_FRAME_DT_S = 0.1;
 /** 시뮬레이션 시간 배율 선택지 */
 const TIME_SCALES = [1, 2, 5, 10, 20] as const;
+/** 가공부 보기의 여유 배율 */
+const WORK_ZONE_MARGIN = 2.3;
+/** 가공부 보기의 카메라 거리 상한 [mm]: 커버 앞판(주축 중심에서 약 700) 안쪽 */
+const WORK_ZONE_CAMERA_MM = 480;
 /** "공구 보기" 의 화면 범위 [mm] */
 const TOOL_VIEW_SIZE_MM = 120;
 /** 표시용 반올림 자릿수 */
@@ -46,6 +50,7 @@ export class ControllerScreen {
   private lastVersion = -1;
   private lastMachine = '';
   private programSource = '';
+  private lastCoolant = false;
 
   /** @param onProgramEdit 컨트롤러 EDIT 모드에서 프로그램을 고쳤을 때 (NC 에디터에 반영) */
   constructor(
@@ -69,6 +74,7 @@ export class ControllerScreen {
       offsets: spec.offsets(),
       systemInfo: spec.systemInfo,
       onProgramEdit: (src) => this.programEdited(src),
+      onGraph: () => this.viewWorkZone(),
     });
     this.display.attachKeyboard(() => this.visible);
     this.panel = new OperatorPanel(this.controller, spec.refAllLabel, spec.panelExtras());
@@ -107,6 +113,7 @@ export class ControllerScreen {
         ];
     for (const [dir, label] of views) toolbar.append(button(label, () => this.viewer?.setView(dir)));
     toolbar.append(
+      button(CTRL.viewWorkZone, () => this.viewWorkZone()),
       button(STRINGS.viewFit, () => this.viewer?.fit()),
       button(CTRL.viewTool, () => this.focusTool()),
     );
@@ -153,7 +160,7 @@ export class ControllerScreen {
         this.viewer.add(this.stock.object);
         this.viewer.setFocusObject(this.stock.object);
         spec.visuals.onStockReady(this.viewer, grid);
-        if (first) this.viewer.fit();
+        if (first) this.viewWorkZone();
       }
     };
     this.sim.onPatch = (rect, data) => {
@@ -220,6 +227,11 @@ export class ControllerScreen {
     }
     const live = c.liveContext();
     if (this.spec.visuals.spin(dt, (live.spindleRpm * c.overrides.spindle) / 100, live.spindleDir)) this.viewer?.requestRender();
+    if (live.coolant !== this.lastCoolant) {
+      this.lastCoolant = live.coolant;
+      this.spec.visuals.setCoolant(live.coolant);
+      this.viewer?.requestRender();
+    }
     if (c.version !== this.lastVersion) {
       this.lastVersion = c.version;
       this.machine?.setRunState(c.run);
@@ -265,6 +277,27 @@ export class ControllerScreen {
     this.viewer?.setStudio(this.machineVisible ? new THREE.Box3().setFromObject(this.machine.world) : undefined);
     this.moveMachine();
     this.viewer?.requestRender();
+  }
+
+  /**
+   * 가공부 보기 (기본 보기): 소재와 공구 끝을 함께, 비스듬히 앞 위에서 가까이.
+   * 머시닝센터는 앞 오른쪽 위, 선반은 경사 평면 정면에서 조금 오른쪽으로 돌려 척·터렛이 함께 보이게.
+   */
+  private viewWorkZone(): void {
+    const v = this.viewer;
+    if (!v || !this.stock) return;
+    const c = this.controller;
+    const box = new THREE.Box3().setFromObject(this.stock.object);
+    if (this.spec.lathe) {
+      // 척까지 넣으면 너무 넓다: 소재(척 제외)만
+      box.makeEmpty();
+      this.stock.object.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.userData.chuck !== true) box.expandByObject(o);
+      });
+    }
+    box.expandByPoint(v.contentPointToWorld(this.spec.visuals.tipPosition(c.state.tool, c.state.machine)));
+    const dir = this.spec.lathe ? new THREE.Vector3(0.45, -0.75, 0.9) : new THREE.Vector3(0.9, -1.4, 1);
+    v.viewBox(box, dir, WORK_ZONE_MARGIN, WORK_ZONE_CAMERA_MM);
   }
 
   /** 공구 끝을 가운데에 두고 가까이 (공구 보정 측정할 때) */

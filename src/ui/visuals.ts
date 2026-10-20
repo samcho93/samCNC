@@ -41,6 +41,8 @@ export interface MachineVisuals {
    * 돌렸으면 true (화면을 다시 그려야 한다). 화면 회전 속도는 눈으로 볼 수 있게 상한을 둔다.
    */
   spin(dt: number, rpm: number, dir: string): boolean;
+  /** 절삭유 켜짐 (노즐에서 물줄기 표시) */
+  setCoolant(on: boolean): void;
   /** 실제 공구 끝 위치 (보기 좌표: 머시닝센터는 기계 좌표, 선반은 선반 좌표) */
   tipPosition(tool: number, machine: Vec3): Vec3;
   /** 소재가 준비됐을 때 보기 조정 (격자 높이 등) */
@@ -91,6 +93,7 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>, 
       if (a > 0) tool.rotate(dir === 'cw' ? -a : a);
       return a > 0;
     },
+    setCoolant: (on) => tool.setCoolant(on),
     tipPosition: (n, m) => ({ x: m.x, y: m.y, z: m.z - (config().sim.tools[n]?.length ?? 0) }),
     onStockReady: (viewer, grid) => viewer.setGridZ(grid.bottom - GRID_BELOW_STOCK_MM),
   };
@@ -132,6 +135,7 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
       if (a > 0) stock?.rotate(dir === 'cw' ? a : -a);
       return a > 0 && stock !== undefined;
     },
+    setCoolant: (on) => tool.setCoolant(on),
     tipPosition: (n, m) => latheTip(config().sim, n, m),
     onStockReady: () => undefined,
   };

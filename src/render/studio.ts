@@ -10,6 +10,8 @@ const SHADOW_MAP_SIZE = 2048;
 /** 기본 화면 / 실사풍 화면의 조명 세기 */
 export const PLAIN_LIGHT = { ambient: 0.9, sun: 2.2 } as const;
 const STUDIO_LIGHT = { ambient: 0.25, sun: 0.8, exposure: 1.05 } as const;
+const MAX_PIXEL_RATIO = 2;
+const STUDIO_MIN_PIXEL_RATIO = 1.5;
 /** 바닥을 기계보다 이만큼 넓게 [배] */
 const FLOOR_SCALE = 3;
 
@@ -137,6 +139,9 @@ export function applyStudio(t: StudioTarget, prev: Studio | undefined, bounds: T
   t.renderer.toneMappingExposure = on ? STUDIO_LIGHT.exposure : 1;
   t.renderer.shadowMap.enabled = on;
   t.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // 실사풍에서는 화소를 더 촘촘히 그려 가장자리를 매끈하게 (초표본화)
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+  t.renderer.setPixelRatio(on ? Math.min(MAX_PIXEL_RATIO, Math.max(dpr, STUDIO_MIN_PIXEL_RATIO)) : Math.min(dpr, MAX_PIXEL_RATIO));
   t.ambient.intensity = on ? STUDIO_LIGHT.ambient : PLAIN_LIGHT.ambient;
   t.sun.intensity = on ? STUDIO_LIGHT.sun : PLAIN_LIGHT.sun;
   if (!bounds) {

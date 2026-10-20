@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import type { LatheToolDef } from '../core/lathe/types';
 import { latheToolParts } from './latheTools';
+import { CoolantHose } from './machine/hose';
+import { addEdges } from './machine/parts';
 import { disposeObject, metal } from './materials';
 
 const STATIONS = 12;
@@ -17,6 +19,10 @@ const TURRET_FRONT_Z = -100;
 const TURRET_BACK_Z = -10;
 /** 터렛 뒤 공구대 몸통 */
 const BODY_LENGTH_MM = 60;
+/** 터렛 도장 색 (파랑) */
+const TURRET_COLOR = 0x2d5fb0;
+/** 스테이션마다 붙은 공구 블록 (드럼 면에서 바깥으로) */
+const BLOCK = { out: 24, halfWidth: 32, z0: TURRET_FRONT_Z + 6, z1: TURRET_FRONT_Z + 56 };
 
 export class LatheToolModel {
   readonly object = new THREE.Group();
@@ -24,10 +30,16 @@ export class LatheToolModel {
   private readonly drum = new THREE.Group();
   private tools: Record<number, LatheToolDef> | undefined;
   private active = 1;
+  /** 절삭유 호스 (돌지 않는 몸통에 달려 있고, 선택한 공구 끝을 겨눈다) */
+  private readonly hose = new CoolantHose();
 
   constructor() {
     this.drum.position.set(TURRET_APOTHEM_MM, 0, 0);
-    this.object.add(this.drum, body());
+    this.object.add(this.drum, body(), this.hose.object);
+  }
+
+  setCoolant(on: boolean): void {
+    this.hose.setCoolant(on);
   }
 
   /** 장착 공구 목록 (바뀔 때만 다시 만든다) */
@@ -39,6 +51,13 @@ export class LatheToolModel {
       disposeObject(c);
     }
     this.drum.add(disc());
+    // 모든 스테이션의 공구 블록 (빈 스테이션도)
+    for (let n = 1; n <= STATIONS; n++) {
+      const station = new THREE.Group();
+      station.rotation.z = stationAngle(n);
+      station.add(toolBlock());
+      this.drum.add(station);
+    }
     for (const [k, t] of Object.entries(tools)) {
       // 스테이션 그룹: 터렛 중심 기준, 0° 일 때 공구가 −X(주축 쪽)를 본다
       const station = new THREE.Group();
@@ -64,11 +83,24 @@ export class LatheToolModel {
   }
 
   dispose(): void {
+    this.hose.dispose();
     disposeObject(this.object);
   }
 
   private applyRotation(): void {
     this.drum.rotation.z = -stationAngle(this.active);
+    this.aimHose();
+  }
+
+  /** 호스: 몸통 위 앞쪽에서 나와 선택한 공구 끝 위·앞에서 끝난다 (선반 좌표, 기준점 기준) */
+  private aimHose(): void {
+    const t = this.tools?.[this.active];
+    const tip = t ? new THREE.Vector3(-t.offsetX / 2, 0, -t.offsetZ) : new THREE.Vector3(-30, 0, -90);
+    const start = new THREE.Vector3(TURRET_APOTHEM_MM * 1.6, 70, TURRET_BACK_Z + 20);
+    const end = tip.clone().add(new THREE.Vector3(26, 34, 30));
+    const mid1 = new THREE.Vector3(TURRET_APOTHEM_MM * 1.2, 95, TURRET_FRONT_Z + 30);
+    const mid2 = end.clone().add(new THREE.Vector3(30, 30, 10));
+    this.hose.setPath([start, mid1, mid2, end], tip);
   }
 }
 
@@ -84,7 +116,21 @@ function disc(): THREE.Mesh {
   // 한 면이 −X 를 보게 (원기둥 꼭짓점이 0° 에서 시작하므로 반 칸 돌린다)
   g.rotateZ(Math.PI / STATIONS);
   g.translate(0, 0, (TURRET_FRONT_Z + TURRET_BACK_Z) / 2);
-  return new THREE.Mesh(g, metal('painted'));
+  const mesh = new THREE.Mesh(
+    g,
+    new THREE.MeshPhysicalMaterial({ color: TURRET_COLOR, metalness: 0.15, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.25 }),
+  );
+  addEdges(mesh, 20);
+  return mesh;
+}
+
+/** 공구 블록 하나 (드럼 중심 기준, 0° 스테이션 = −X 면) */
+function toolBlock(): THREE.Mesh {
+  const g = new THREE.BoxGeometry(BLOCK.out, 2 * BLOCK.halfWidth, BLOCK.z1 - BLOCK.z0);
+  g.translate(-TURRET_APOTHEM_MM - BLOCK.out / 2, 0, (BLOCK.z0 + BLOCK.z1) / 2);
+  const m = new THREE.Mesh(g, metal('steel'));
+  addEdges(m);
+  return m;
 }
 
 /** 터렛 뒤쪽 공구대 몸통 (회전하지 않는다) */

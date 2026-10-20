@@ -1,7 +1,9 @@
 /**
- * MDI 키패드 (자체 디자인 배치): 주소·숫자 키, 편집 키, 커서·페이지 키, 기능 키.
- * 키 이름은 Fanuc 계열 컨트롤러에서 널리 쓰는 일반 명칭(INPUT, INSERT, ALTER, DELETE, CAN, RESET, EOB)을 쓴다.
- * PC 키보드로도 같은 입력을 할 수 있다 (attachKeyboard).
+ * MDI 키패드 (Fanuc 0i 계열 소형 MDI 와 같은 배치, 상표 없음):
+ *   O N G 7 8 9 / X Y Z 4 5 6 / M S T 1 2 3 / F H EOB − 0 .
+ *   POS PROG OFS/SET SHIFT CAN INPUT / SYSTEM MESSAGE GRAPH ALTER INSERT DELETE
+ *   PAGE↑ PAGE↓ ↑ ↓ ← → / HELP RESET
+ * 주소 키는 SHIFT 로 두 번째 글자. PC 키보드로도 같은 입력을 할 수 있다 (attachKeyboard).
  */
 
 import { button, h } from '../dom';
@@ -15,24 +17,58 @@ export interface KeypadHandlers {
   cancel(): void;
   reset(): void;
   fn(k: FunctionKey): void;
+  /** GRAPH: 3D 화면을 가공부 보기로 */
+  graph(): void;
+  /** HELP: 조작 안내 */
+  help(): void;
 }
 
-/** 주소 키 (Shift 로 두 번째 글자) */
-const ADDRESS_KEYS: readonly [string, string][] = [
-  ['O', 'P'],
-  ['N', 'Q'],
-  ['G', 'R'],
-  ['X', 'U'],
-  ['Y', 'V'],
-  ['Z', 'W'],
-  ['M', 'I'],
-  ['S', 'J'],
-  ['T', 'K'],
-  ['F', 'L'],
-  ['H', 'D'],
-  ['EOB', 'E'],
+type Key =
+  | { t: 'addr'; main: string; sub: string }
+  | { t: 'num'; k: string }
+  | { t: 'fn'; k: FunctionKey; label: string }
+  | { t: 'edit'; k: EditKey; label: string }
+  | { t: 'shift' }
+  | { t: 'can' }
+  | { t: 'reset' }
+  | { t: 'graph' }
+  | { t: 'help' };
+
+const addr = (main: string, sub: string): Key => ({ t: 'addr', main, sub });
+const num = (k: string): Key => ({ t: 'num', k });
+
+const LAYOUT: readonly (readonly Key[])[] = [
+  [addr('O', 'P'), addr('N', 'Q'), addr('G', 'R'), num('7'), num('8'), num('9')],
+  [addr('X', 'U'), addr('Y', 'V'), addr('Z', 'W'), num('4'), num('5'), num('6')],
+  [addr('M', 'I'), addr('S', 'J'), addr('T', 'K'), num('1'), num('2'), num('3')],
+  [addr('F', 'L'), addr('H', 'D'), addr('EOB', 'E'), num('-'), num('0'), num('.')],
+  [
+    { t: 'fn', k: 'pos', label: 'POS' },
+    { t: 'fn', k: 'prog', label: 'PROG' },
+    { t: 'fn', k: 'offset', label: 'OFS/SET' },
+    { t: 'shift' },
+    { t: 'can' },
+    { t: 'edit', k: 'input', label: 'INPUT' },
+  ],
+  [
+    { t: 'fn', k: 'system', label: 'SYSTEM' },
+    { t: 'fn', k: 'message', label: 'MESSAGE' },
+    { t: 'graph' },
+    { t: 'edit', k: 'alter', label: 'ALTER' },
+    { t: 'edit', k: 'insert', label: 'INSERT' },
+    { t: 'edit', k: 'delete', label: 'DELETE' },
+  ],
+  [
+    { t: 'edit', k: 'pageUp', label: 'PAGE ▲' },
+    { t: 'edit', k: 'up', label: '▲' },
+    { t: 'help' },
+    { t: 'edit', k: 'left', label: '◀' },
+    { t: 'edit', k: 'down', label: '▼' },
+    { t: 'edit', k: 'right', label: '▶' },
+  ],
+  [{ t: 'edit', k: 'pageDown', label: 'PAGE ▼' }, { t: 'reset' }],
 ];
-const NUMBER_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '-', '0', '.'];
+
 export const FUNCTION_KEYS: readonly [FunctionKey, string][] = [
   ['pos', 'POS'],
   ['prog', 'PROG'],
@@ -43,42 +79,18 @@ export const FUNCTION_KEYS: readonly [FunctionKey, string][] = [
 
 export class Keypad {
   readonly element = h('div', 'mdi-keypad');
+  /** 기능 키 버튼 (지금 화면 표시용) */
+  readonly fnButtons = new Map<FunctionKey, HTMLButtonElement>();
   private shift = false;
-  private readonly shiftBtn: HTMLButtonElement;
-  private readonly addressButtons: { b: HTMLButtonElement; keys: [string, string] }[] = [];
+  private shiftBtn: HTMLButtonElement | undefined;
+  private readonly addressButtons: { b: HTMLButtonElement; main: string; sub: string }[] = [];
 
   constructor(private readonly on: KeypadHandlers) {
-    const addr = h('div', 'mdi-grid mdi-address');
-    for (const keys of ADDRESS_KEYS) {
-      const b = button('', () => this.address(keys), 'mdi-key');
-      this.addressButtons.push({ b, keys });
-      addr.append(b);
+    for (const row of LAYOUT) {
+      const r = h('div', 'mdi-row');
+      for (const key of row) r.append(this.makeKey(key));
+      this.element.append(r);
     }
-    const num = h('div', 'mdi-grid mdi-numbers');
-    for (const k of NUMBER_KEYS) num.append(button(k, () => this.on.char(k), 'mdi-key mdi-num'));
-
-    const edit = h('div', 'mdi-grid mdi-edit');
-    this.shiftBtn = button('SHIFT', () => this.toggleShift(), 'mdi-key mdi-shift');
-    edit.append(
-      this.shiftBtn,
-      button('CAN', () => this.on.cancel(), 'mdi-key'),
-      button('INPUT', () => this.on.edit('input'), 'mdi-key mdi-input'),
-      button('ALTER', () => this.on.edit('alter'), 'mdi-key'),
-      button('INSERT', () => this.on.edit('insert'), 'mdi-key'),
-      button('DELETE', () => this.on.edit('delete'), 'mdi-key'),
-    );
-
-    const cursor = h('div', 'mdi-grid mdi-cursor');
-    cursor.append(
-      button('PAGE ▲', () => this.on.edit('pageUp'), 'mdi-key mdi-small'),
-      button('▲', () => this.on.edit('up'), 'mdi-key'),
-      button('RESET', () => this.on.reset(), 'mdi-key mdi-reset'),
-      button('◀', () => this.on.edit('left'), 'mdi-key'),
-      button('▼', () => this.on.edit('down'), 'mdi-key'),
-      button('▶', () => this.on.edit('right'), 'mdi-key'),
-      button('PAGE ▼', () => this.on.edit('pageDown'), 'mdi-key mdi-small'),
-    );
-    this.element.append(addr, num, edit, cursor);
     this.renderShift();
   }
 
@@ -110,8 +122,38 @@ export class Keypad {
     });
   }
 
-  private address(keys: [string, string]): void {
-    const k = this.shift ? keys[1] : keys[0];
+  private makeKey(key: Key): HTMLButtonElement {
+    switch (key.t) {
+      case 'addr': {
+        const b = button('', () => this.address(key.main, key.sub), 'mdi-key mdi-addr');
+        this.addressButtons.push({ b, main: key.main, sub: key.sub });
+        return b;
+      }
+      case 'num':
+        return button(key.k, () => this.on.char(key.k), 'mdi-key mdi-num');
+      case 'fn': {
+        const b = button(key.label, () => this.on.fn(key.k), 'mdi-key mdi-fn');
+        this.fnButtons.set(key.k, b);
+        return b;
+      }
+      case 'edit':
+        return button(key.label, () => this.on.edit(key.k), `mdi-key mdi-editkey${key.k === 'input' ? ' mdi-input' : ''}`);
+      case 'shift':
+        this.shiftBtn = button('SHIFT', () => this.toggleShift(), 'mdi-key mdi-shift');
+        return this.shiftBtn;
+      case 'can':
+        return button('CAN', () => this.on.cancel(), 'mdi-key mdi-editkey');
+      case 'reset':
+        return button('RESET', () => this.on.reset(), 'mdi-key mdi-reset');
+      case 'graph':
+        return button('GRAPH', () => this.on.graph(), 'mdi-key mdi-fn');
+      case 'help':
+        return button('HELP', () => this.on.help(), 'mdi-key mdi-editkey');
+    }
+  }
+
+  private address(main: string, sub: string): void {
+    const k = this.shift ? sub : main;
     this.on.char(k === 'EOB' ? ';' : k);
     if (this.shift) this.toggleShift();
   }
@@ -122,9 +164,8 @@ export class Keypad {
   }
 
   private renderShift(): void {
-    this.shiftBtn.classList.toggle('on', this.shift);
-    for (const { b, keys } of this.addressButtons) {
-      const [main, sub] = keys;
+    this.shiftBtn?.classList.toggle('on', this.shift);
+    for (const { b, main, sub } of this.addressButtons) {
       b.replaceChildren();
       const m = h('span', this.shift ? 'mdi-key-dim' : 'mdi-key-main');
       m.textContent = main;

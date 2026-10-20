@@ -207,7 +207,9 @@ export class PathViewer {
       this.studio,
       bounds,
     );
-    this.requestRender();
+    // 실사풍 화면에서는 좌표 격자를 숨긴다 (좌표축은 남김)
+    this.grid.visible = bounds === undefined;
+    this.resize();
   }
 
   /** 소재·공구 같은 물체를 장면에 넣는다 */
@@ -295,6 +297,21 @@ export class PathViewer {
     this.extraFocus = objects;
   }
 
+  /** 화면 좌표의 상자를 dir 방향(화면 좌표, 보는 쪽에서 물체 쪽으로의 반대)에서 보이게 */
+  viewBox(box: THREE.Box3, dir: THREE.Vector3, margin = 1, maxDistance = Infinity): void {
+    if (box.isEmpty()) return;
+    const dims = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    this.camera.position.copy(center).add(dir.clone().normalize());
+    this.controls.target.copy(center);
+    this.frame(center, Math.max(dims.x, dims.y, dims.z, 1) * margin, maxDistance);
+  }
+
+  /** 내용 좌표의 점이 지금(옮긴 뒤) 화면 좌표에서 어디인지 */
+  contentPointToWorld(p: { x: number; y: number; z: number }): THREE.Vector3 {
+    return new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.content.matrixWorld);
+  }
+
   /** 한 점(내용 좌표: 머시닝센터는 기계 좌표, 선반은 선반 좌표)을 가운데에 두고 size [mm] 범위를 보인다 */
   focusPoint(p: { x: number; y: number; z: number }, size: number): void {
     const center = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.content.matrixWorld);
@@ -316,10 +333,11 @@ export class PathViewer {
     this.frame(center, dims ? Math.max(dims.x, dims.y, dims.z, 1) : DEFAULT_VIEW_SIZE_MM);
   }
 
-  private frame(center: THREE.Vector3, size: number): void {
+  /** maxDistance: 카메라를 보는 곳에서 이보다 멀리 두지 않는다 (기계 커버 안쪽에 두어 앞판을 잘라 보이게) */
+  private frame(center: THREE.Vector3, size: number, maxDistance = Infinity): void {
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     this.controls.target.copy(center);
-    this.camera.position.copy(center).addScaledVector(dir, size * CAMERA_DISTANCE_FACTOR);
+    this.camera.position.copy(center).addScaledVector(dir, Math.min(size * CAMERA_DISTANCE_FACTOR, maxDistance));
     this.camera.zoom = 1;
     this.viewSize = size * FIT_MARGIN;
     this.updateProjection();

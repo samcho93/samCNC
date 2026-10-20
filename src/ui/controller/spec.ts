@@ -80,7 +80,15 @@ export function millSpec(store: ConfigStore, sink: MotionSink, material: Materia
     onTablesChange: (fn) => store.onChange(fn),
     preview: (prog) => interpret(prog.parse, setup, initialInterpState(setup)).timeline.filter(isMotion),
     collisionAlarm: (col) => collisionDiagnostic(col, sim.tools),
-    createMachine: () => new MillMachine({ travel: setup.travel, tableTopZ: (sim.stockOrigin ?? setup.workOffsets[sim.stockWorkOffset]).z + sim.stock.min.z }),
+    createMachine: () => {
+      const o = sim.stockOrigin ?? setup.workOffsets[sim.stockWorkOffset];
+      const add = (a: Vec3): Vec3 => ({ x: o.x + a.x, y: o.y + a.y, z: o.z + a.z });
+      return new MillMachine({
+        travel: setup.travel,
+        tableTopZ: o.z + sim.stock.min.z,
+        stock: { min: add(sim.stock.min), max: add(sim.stock.max) },
+      });
+    },
   };
 }
 

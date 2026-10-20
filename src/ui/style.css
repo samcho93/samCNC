@@ -1325,6 +1325,216 @@ body {
   color: transparent;
 }
 
+/* ───── 실제 배치 조작반: 회전 스위치·다이얼, LED 키, 십자 조그, Fanuc 배치 MDI ───── */
+.op-knobs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px 4px 2px;
+}
+
+.rot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rot-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: #3c4146;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rot-face {
+  position: relative;
+  width: 100%;
+  max-width: 120px;
+  aspect-ratio: 1;
+}
+
+.rot-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  font: 700 9px var(--mono);
+  color: #4a5157;
+  cursor: pointer;
+}
+
+.rot-label.on {
+  color: #c2410c;
+}
+
+.rot-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52%;
+  height: 52%;
+  margin: -26% 0 0 -26%;
+  border-radius: 50%;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 45%),
+    repeating-conic-gradient(#2a2f34 0 6deg, #3c4248 6deg 12deg);
+  box-shadow:
+    inset 0 0 0 4px #1d2125,
+    0 3px 0 #6f767c,
+    0 5px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s;
+}
+
+.rot-dial .rot-knob {
+  background:
+    radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 45%),
+    radial-gradient(circle, #e9ecee 0 55%, #c3c8cc 56% 62%, #9aa1a6 63%);
+  box-shadow:
+    inset 0 0 0 3px #7a8187,
+    0 3px 0 #6f767c,
+    0 5px 8px rgba(0, 0, 0, 0.3);
+}
+
+.rot-pointer {
+  position: absolute;
+  left: 50%;
+  top: 6%;
+  width: 4px;
+  height: 36%;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #f4f6f7;
+}
+
+.rot-dial .rot-pointer {
+  background: #d23a2a;
+}
+
+.rot-readout {
+  margin-top: -4px;
+  font: 700 12px var(--mono);
+  color: #23282d;
+  background: #c9d7c0;
+  padding: 1px 6px;
+  border: 1px solid #7d8a74;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.op-mode-hint {
+  margin: 0 4px;
+}
+
+.op-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.op-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* LED 사각 키 */
+.op-ledkey {
+  position: relative;
+  min-width: 52px;
+  min-height: 40px;
+  padding: 12px 4px 4px;
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: normal;
+}
+
+.op-ledkey::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 14px;
+  height: 4px;
+  margin-left: -7px;
+  border-radius: 2px;
+  background: #5b4d2a;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5);
+}
+
+.op-ledkey.on::before {
+  background: #ffcf3a;
+  box-shadow: 0 0 6px #ffb800;
+}
+
+.op-group-body {
+  flex-wrap: wrap;
+}
+
+.op-jog-cross {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.op-jog-cross .op-key {
+  min-height: 40px;
+  font-size: 11px;
+}
+
+/* 화면 머리줄·상태 줄 */
+.ctl-head {
+  display: flex;
+  justify-content: space-between;
+  margin: -2px 0 4px;
+  padding: 1px 4px;
+  background: #1c3a2c;
+  color: #e9fff2;
+  font-size: 12px;
+}
+
+.ctl-head-no {
+  font-weight: 700;
+}
+
+.ctl-status-row {
+  margin-top: 2px;
+  padding: 1px 4px;
+  font-size: 11px;
+  white-space: pre;
+  color: #9fe8bf;
+  border-top: 1px solid #2f4a3c;
+}
+
+/* Fanuc 배치 MDI: 한 줄 6칸 */
+.mdi-keypad {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mdi-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.mdi-row .mdi-key {
+  min-height: 30px;
+  font-size: 10px;
+}
+
+.mdi-addr {
+  background: linear-gradient(#f6f7f8, #d5d9dc 70%, #c4c9cd);
+}
+
+.mdi-editkey {
+  background: linear-gradient(#dfe5ea, #b8c2ca 70%, #a6b1ba);
+}
+
 @media (max-width: 1100px) {
   .controller-host {
     grid-template-columns: 1fr 1fr;

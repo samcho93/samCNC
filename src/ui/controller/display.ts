@@ -1,11 +1,12 @@
 /**
- * 컨트롤러 표시·MDI 장치 (Fanuc 0i 계열 조작 방식, 화면 디자인은 자체):
- * 상태 줄 → 기능 화면 → 소프트 키 → 키 입력 버퍼 줄 → 기능 키(POS·PROG·OFS/SET·SYSTEM·MESSAGE) → MDI 키패드.
+ * 컨트롤러 표시·MDI 장치 (Fanuc 0i 계열과 같은 배치, 상표 없음):
+ * 화면 머리줄(화면 이름 · O 번호 · N 번호) → 기능 화면 → 키 입력 버퍼 → 상태 줄(모드·운전·이동·알람·시각) → 소프트 키
+ * → MDI 키패드(기능 키 POS·PROG·OFS/SET·SYSTEM·MESSAGE·GRAPH 포함).
  */
 
 import { button, h, setText, text } from '../dom';
 import { CTRL } from '../strings';
-import { FUNCTION_KEYS, Keypad, type FunctionKey } from './keypad';
+import { Keypad, type FunctionKey } from './keypad';
 import { MessageScreen, SystemScreen } from './screens/infoScreens';
 import { PosScreen, type PosOptions } from './screens/posScreen';
 import { ProgScreen } from './screens/progScreen';
@@ -18,7 +19,13 @@ export interface DisplayOptions extends PosOptions {
   systemInfo: readonly [string, string][];
   /** EDIT 모드에서 프로그램을 고쳤을 때 */
   onProgramEdit(source: string): void;
+  /** GRAPH 키: 3D 화면을 가공부 보기로 */
+  onGraph(): void;
 }
+
+/** 상태 줄의 모드 표시 (실제 화면과 같은 약어) */
+const MODE_TAG: Record<string, string> = { edit: 'EDIT', auto: 'MEM', mdi: 'MDI', jog: 'JOG', handle: 'HND', ref: 'REF' };
+const RUN_TAG: Record<string, string> = { idle: '****', running: 'STRT', hold: 'HOLD', alarm: 'STOP' };
 
 export class ControllerDisplay {
   readonly element = h('section', 'ctl-display');
@@ -34,7 +41,10 @@ export class ControllerDisplay {
   private readonly bufferLine = h('div', 'ctl-buffer');
   private readonly bufferText = text('span', '', 'ctl-buffer-text');
   private readonly bufferMsg = text('span', '', 'ctl-buffer-msg');
-  private readonly fnButtons = new Map<FunctionKey, HTMLButtonElement>();
+  private readonly fnButtons: Map<FunctionKey, HTMLButtonElement>;
+  private readonly header = text('div', '', 'ctl-head-title');
+  private readonly headerNo = text('div', '', 'ctl-head-no');
+  private readonly statusRow = text('div', '', 'ctl-status-row');
   private readonly buffer = new KeyBuffer();
   private readonly screens: Record<FunctionKey, FunctionScreen>;
   private readonly prog: ProgScreen;
@@ -63,13 +73,6 @@ export class ControllerDisplay {
 
     this.bufferLine.append(text('span', '>', 'ctl-buffer-prompt'), this.bufferText, text('span', '_', 'ctl-buffer-caret'), this.bufferMsg);
 
-    const fnBar = h('div', 'ctl-fnkeys');
-    for (const [k, label] of FUNCTION_KEYS) {
-      const b = button(label, () => this.showScreen(k), 'mdi-key mdi-fn');
-      this.fnButtons.set(k, b);
-      fnBar.append(b);
-    }
-
     this.keypad = new Keypad({
       char: (s) => {
         this.buffer.add(s);
@@ -86,11 +89,18 @@ export class ControllerDisplay {
         this.renderBuffer('');
       },
       fn: (k) => this.showScreen(k),
+      graph: () => opts.onGraph(),
+      help: () => {
+        this.renderBuffer(CTRL.keypadHelp);
+      },
     });
+    this.fnButtons = this.keypad.fnButtons;
 
+    const head = h('div', 'ctl-head');
+    head.append(this.header, this.headerNo);
     const screen = h('div', 'ctl-screen');
-    screen.append(status, this.message, this.homedBanner, this.screenHost, this.blockLine, this.softBar, this.bufferLine);
-    this.element.append(screen, fnBar, this.keypad.element);
+    screen.append(head, status, this.message, this.homedBanner, this.screenHost, this.blockLine, this.bufferLine, this.statusRow, this.softBar);
+    this.element.append(screen, this.keypad.element);
     this.showScreen('pos');
   }
 
@@ -113,6 +123,13 @@ export class ControllerDisplay {
     this.statusRun.dataset.state = c.run;
     this.statusAlm.hidden = !c.alarm;
     setText(this.statusProg, programNumber(this.programLines));
+    setText(this.header, CTRL.screenTitles[this.current]);
+    const cur0 = c.currentBlock;
+    const nNo = cur0?.kind === 'auto' ? c.program?.parse.blocks[cur0.blockIndex]?.blockNumber : undefined;
+    setText(this.headerNo, `${programNumber(this.programLines)}  N${String(nNo ?? 0).padStart(5, '0')}`);
+    const moving = c.run === 'running' ? 'MTN' : '***';
+    const clock = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+    setText(this.statusRow, `${MODE_TAG[c.mode] ?? ''}  ${RUN_TAG[c.run] ?? ''}  ${moving}  ${c.alarm ? 'ALM' : '   '}      ${clock}`);
 
     const shown = c.alarm ?? c.notice;
     this.messages.observe(shown, c.alarm !== undefined);

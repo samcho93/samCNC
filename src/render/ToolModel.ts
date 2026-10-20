@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { DEFAULT_HOLDER_DIAMETER_MM, DEFAULT_HOLDER_LENGTH_MM, holderOf, type ToolDef } from '../core/sim/mill/tool';
 import { fluteGeometry, revolve, type FluteParams } from './fluteGeometry';
+import { CoolantHose } from './machine/hose';
 import { disposeObject, metal } from './materials';
 
 /** 날 수·나선각 (표시용 일반값) */
@@ -27,6 +28,9 @@ export class ToolModel {
   private readonly rotor = new THREE.Group();
   private current: ToolDef | undefined;
   private built = false;
+  /** 주축 머리에 달린 절삭유 호스 2개 (돌지 않는다, 공구 날부를 겨눈다) */
+  private readonly hoses = [new CoolantHose(), new CoolantHose()];
+  private coolant = false;
 
   /** 공구가 바뀌면 다시 만든다. undefined 면 홀더 없이 주축 머리만 (공구를 꽂지 않은 상태) */
   setTool(tool: ToolDef | undefined): void {
@@ -36,9 +40,36 @@ export class ToolModel {
     this.clear();
     const holder = tool ? holderOf(tool) : { diameter: DEFAULT_HOLDER_DIAMETER_MM, length: DEFAULT_HOLDER_LENGTH_MM };
     this.object.add(spindle(tool ? holder.length : 0), this.rotor);
+    this.aimHoses(tool, holder.length);
     if (!tool) return;
     this.rotor.add(holderMesh(holder.diameter, holder.length, tool.diameter / 2));
     this.rotor.add(...cutter(tool));
+  }
+
+  setCoolant(on: boolean): void {
+    this.coolant = on;
+    for (const h of this.hoses) h.setCoolant(on);
+  }
+
+  /** 호스: 주축 머리 아래 양옆에서 내려와 날부 가운데를 겨눈다 (기준 = 게이지 라인) */
+  private aimHoses(tool: ToolDef | undefined, holderLength: number): void {
+    const tipZ = tool ? -tool.length + Math.min(tool.fluteLength, tool.length) * 0.35 : -60;
+    const target = new THREE.Vector3(0, 0, tipZ);
+    const top = holderLength + 8;
+    const sides: [number, number][] = [
+      [-1, -0.6],
+      [1, -0.6],
+    ];
+    this.hoses.forEach((h, i) => {
+      const [sx, sy] = sides[i] ?? [1, -1];
+      const r = SPINDLE_RADIUS_MM * 0.9;
+      const start = new THREE.Vector3(sx * r * 0.8, sy * r, top);
+      const mid = new THREE.Vector3(sx * r * 0.95, sy * r * 1.2, top - 60);
+      const end = new THREE.Vector3(sx * 34, sy * 40, tipZ + 45);
+      h.setPath([start, mid, end], target);
+      h.setCoolant(this.coolant);
+      this.object.add(h.object);
+    });
   }
 
   /** 주축 회전: angle [rad] 만큼 Z 축 둘레로 (위에서 볼 때 + 가 반시계) */
@@ -52,6 +83,7 @@ export class ToolModel {
 
   dispose(): void {
     this.clear();
+    for (const h of this.hoses) h.dispose();
   }
 
   private clear(): void {
@@ -59,9 +91,10 @@ export class ToolModel {
       this.rotor.remove(child);
       disposeObject(child);
     }
+    const keep = new Set<THREE.Object3D>([this.rotor, ...this.hoses.map((h) => h.object)]);
     for (const child of [...this.object.children]) {
       this.object.remove(child);
-      if (child !== this.rotor) disposeObject(child);
+      if (!keep.has(child)) disposeObject(child);
     }
   }
 }
@@ -131,14 +164,27 @@ function holderMesh(diameter: number, length: number, toolRadius: number): THREE
   return g;
 }
 
-/** 주축 머리 (도장): 홀더 위쪽 */
-function spindle(bottom: number): THREE.Mesh {
-  const g = revolve([
-    [SPINDLE_RADIUS_MM * 0.55, bottom],
-    [SPINDLE_RADIUS_MM * 0.95, bottom],
-    [SPINDLE_RADIUS_MM, bottom + 4],
+/** 주축 머리 (도장) + 주축 코(연마 링·드라이브 키 2개): 홀더 위쪽 */
+function spindle(bottom: number): THREE.Group {
+  const g = new THREE.Group();
+  const housing = revolve([
+    [SPINDLE_RADIUS_MM * 0.72, bottom + 14],
+    [SPINDLE_RADIUS_MM * 0.95, bottom + 14],
+    [SPINDLE_RADIUS_MM, bottom + 18],
     [SPINDLE_RADIUS_MM, bottom + SPINDLE_HEIGHT_MM],
     [0, bottom + SPINDLE_HEIGHT_MM],
   ]);
-  return new THREE.Mesh(g, metal('painted', THREE.DoubleSide));
+  const nose = revolve([
+    [SPINDLE_RADIUS_MM * 0.42, bottom],
+    [SPINDLE_RADIUS_MM * 0.7, bottom],
+    [SPINDLE_RADIUS_MM * 0.72, bottom + 2],
+    [SPINDLE_RADIUS_MM * 0.72, bottom + 14],
+  ]);
+  g.add(new THREE.Mesh(housing, metal('painted', THREE.DoubleSide)), new THREE.Mesh(nose, metal('steel', THREE.DoubleSide)));
+  for (const sx of [-1, 1]) {
+    const key = new THREE.Mesh(new THREE.BoxGeometry(10, 16, 10), metal('blackOxide'));
+    key.position.set(sx * SPINDLE_RADIUS_MM * 0.52, 0, bottom - 3);
+    g.add(key);
+  }
+  return g;
 }

@@ -32,7 +32,7 @@ const SPECS: Record<MachineMaterial, Spec> = {
   accent: { color: MACHINE_COLORS.accent, metalness: 0.05, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.2 },
   casting: { color: 0xffffff, texture: 'cast', metalness: 0.2, roughness: 0.72 },
   castingDark: { color: 0xc8ccd0, texture: 'cast', metalness: 0.2, roughness: 0.78 },
-  steel: { color: 0xffffff, texture: 'brushed', metalness: 0.92, roughness: 0.3 },
+  steel: { color: 0xb4bac0, texture: 'brushed', metalness: 0.88, roughness: 0.34, envMapIntensity: 0.75 },
   glass: {
     color: MACHINE_COLORS.glass,
     metalness: 0,
@@ -89,7 +89,23 @@ export function slab(kind: MachineMaterial, x0: number, x1: number, y0: number, 
   g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   const m = new THREE.Mesh(g, machineMaterial(kind));
   if (kind === 'glass') m.renderOrder = 10;
+  else addEdges(m);
   return m;
+}
+
+/** 모서리 윤곽선 색·투명도 (도면처럼 형상이 또렷하게 보이게) */
+const EDGE_COLOR = 0x1a1f24;
+const EDGE_OPACITY = 0.32;
+/** 이 각도보다 꺾인 모서리에만 선을 그린다 [deg] */
+const EDGE_ANGLE_DEG = 40;
+let edgeMaterial: THREE.LineBasicMaterial | undefined;
+
+/** 메시에 모서리 윤곽선을 붙인다 (자식으로: 함께 움직인다) */
+export function addEdges(mesh: THREE.Mesh, angleDeg = EDGE_ANGLE_DEG): void {
+  edgeMaterial ??= new THREE.LineBasicMaterial({ color: EDGE_COLOR, transparent: true, opacity: EDGE_OPACITY });
+  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, angleDeg), edgeMaterial);
+  lines.userData.edges = true;
+  mesh.add(lines);
 }
 
 /** 표지·명판 (평면에 붙인 그림). 면 방향: −y = 앞면, +x / −x = 옆면 */

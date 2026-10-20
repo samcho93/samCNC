@@ -13,7 +13,7 @@ const SPECS: Record<MetalKind, { color: number; metalness: number; roughness: nu
   /** 초경 생크 (밝은 회색) */
   carbide: { color: 0xb9bec4, metalness: 0.9, roughness: 0.25 },
   /** 강철 홀더 (연마 면) */
-  steel: { color: 0x9aa1a8, metalness: 0.95, roughness: 0.35 },
+  steel: { color: 0x8c949b, metalness: 0.9, roughness: 0.38 },
   /** 흑착색 홀더·클램프 */
   blackOxide: { color: 0x3b4046, metalness: 0.7, roughness: 0.45 },
   /** 도장된 주축 머리·터렛 */
@@ -30,6 +30,11 @@ export function metal(kind: MetalKind, side: THREE.Side = THREE.FrontSide): THRE
 /** 그룹 아래 메시의 형상·재질 정리 */
 export function disposeObject(root: THREE.Object3D): void {
   root.traverse((o) => {
+    // 윤곽선은 재질을 함께 쓰므로 형상만 정리한다
+    if (o instanceof THREE.LineSegments && o.userData.edges === true) {
+      o.geometry.dispose();
+      return;
+    }
     if (!(o instanceof THREE.Mesh)) return;
     o.geometry.dispose();
     const mats = Array.isArray(o.material) ? o.material : [o.material];

@@ -147,14 +147,14 @@ export class JobRunner<S extends KernelState> {
   }
 
   /** 실행 중인 이동의 이송·주축·공구 (없으면 현재 상태) */
-  liveContext(): { feed: number; spindleRpm: number; spindleDir: string; tool: number; rapid: boolean } {
+  liveContext(): { feed: number; spindleRpm: number; spindleDir: string; tool: number; rapid: boolean; coolant: boolean } {
     const job = this.job;
     const m = job ? job.pb.motions[Math.min(motionCursorAt(job.pb, job.t).index, job.pb.motions.length - 1)] : undefined;
     if (job && m && this.run === 'running') {
       const feed = m.kind === 'rapid' ? m.feed * this.rapidFactor() : this.cuttingFeed(m);
-      return { feed, spindleRpm: m.ctx.spindleRpm, spindleDir: m.ctx.spindleDir, tool: m.ctx.tool, rapid: m.kind === 'rapid' };
+      return { feed, spindleRpm: m.ctx.spindleRpm, spindleDir: m.ctx.spindleDir, tool: m.ctx.tool, rapid: m.kind === 'rapid', coolant: m.ctx.coolant };
     }
-    return { ...this.kernel.live(this.state), rapid: false };
+    return { ...this.kernel.live(this.state), rapid: false, coolant: this.state.coolant };
   }
 
   // ───────────── 작업 실행 ─────────────

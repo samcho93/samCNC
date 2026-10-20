@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../../core/types';
 import { disposeObject } from '../materials';
-import { bolt, decal, gasket, grille, machineMaterial, pendant, rod, SignalTower, slab } from './parts';
+import { revolve } from '../fluteGeometry';
+import { addEdges, bolt, decal, gasket, grille, machineMaterial, pendant, rod, SignalTower, slab } from './parts';
 import { nameplateTexture, warningTexture } from './textures';
 import type { MachineModel, MachineRunState } from './types';
 
@@ -19,6 +20,8 @@ export interface MillMachineOptions {
   travel: { min: Vec3; max: Vec3 };
   /** 테이블 윗면 Z (기계 좌표) = 소재 바닥 */
   tableTopZ: number;
+  /** 소재 범위 (기계 좌표): 바이스를 그 둘레에 놓는다 */
+  stock?: { min: Vec3; max: Vec3 };
 }
 
 const TABLE_THICKNESS = 70;
@@ -66,6 +69,7 @@ export class MillMachine implements MachineModel {
     // 테이블 양 끝 칩 받이
     table.add(slab('castingDark', tc.x - tl / 2 - 40, tc.x - tl / 2, tc.y - TABLE_WIDTH / 2, tc.y + TABLE_WIDTH / 2, top - TABLE_THICKNESS, top - 20));
     table.add(slab('castingDark', tc.x + tl / 2, tc.x + tl / 2 + 40, tc.y - TABLE_WIDTH / 2, tc.y + TABLE_WIDTH / 2, top - TABLE_THICKNESS, top - 20));
+    if (opts.stock) table.add(vise(opts.stock, top));
     this.content.add(table);
 
     // ── 새들 (화면 좌표: X 고정, Y 로 움직인다)
@@ -101,33 +105,10 @@ export class MillMachine implements MachineModel {
     this.head.add(slab('cover', -195, 195, -135, THROAT - 40, 640, 700));
     this.head.add(rod('castingDark', 'z', 92, 150, 210));
     this.head.add(rod('coverDark', 'z', 95, 700, 900, 0, 90));
-    // 절삭유 노즐 3개 (주축 둘레)
-    for (let k = 0; k < 3; k++) {
-      const a = (k * 2 * Math.PI) / 3 + 0.4;
-      const hose = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 150, 10), machineMaterial('coverDark'));
-      hose.position.set(Math.cos(a) * 85, Math.sin(a) * 85, 110);
-      hose.rotation.set(Math.sin(a) * 0.45, -Math.cos(a) * 0.45, 0, 'XYZ');
-      hose.rotateX(Math.PI / 2);
-      this.head.add(hose);
-    }
     this.world.add(this.head);
 
-    // ── 공구 매거진 (컬럼 왼쪽, 우산형: 장식용)
-    const mag = new THREE.Group();
-    const magX = -COLUMN_WIDTH / 2 - 150;
-    const magY = THROAT + 120;
-    const magZ = max.z + 420;
-    mag.add(rod('cover', 'x', 260, magX - 40, magX + 40, magY, magZ, 48));
-    const pockets = 20;
-    for (let i = 0; i < pockets; i++) {
-      const a = (i * 2 * Math.PI) / pockets;
-      const holder = new THREE.Mesh(new THREE.ConeGeometry(28, 70, 16), machineMaterial('steel'));
-      holder.rotation.z = Math.PI / 2;
-      holder.position.set(magX - 75, magY + Math.cos(a) * 225, magZ + Math.sin(a) * 225);
-      mag.add(holder);
-    }
-    mag.add(slab('coverDark', magX + 40, -COLUMN_WIDTH / 2, magY - 60, magY + 60, magZ - 60, magZ + 60));
-    this.world.add(mag);
+    // ── 공구 매거진 (컬럼 왼쪽, 원판형 24 포켓: 장식용. 일부 포켓에 공구가 꽂혀 있다)
+    this.world.add(magazine(-COLUMN_WIDTH / 2 - 150, THROAT + 120, max.z + 420));
 
     // ── 판금 커버 (앞문·유리창, 지붕은 열어 둔다: 안이 보이게)
     const cx0 = -1100;
@@ -224,3 +205,86 @@ export class MillMachine implements MachineModel {
     disposeObject(this.content);
   }
 }
+
+/** 매거진 포켓 수·반경 */
+const MAG_POCKETS = 24;
+const MAG_RADIUS = 240;
+const COLORS_IN_POCKET = [0xd8b25a, 0xb9bec4, 0xd8b25a, 0x8fa3b8];
+
+/** 원판형 공구 매거진: 원판 + 포켓마다 BT 계열 모양 홀더, 네 포켓 중 하나에 공구 */
+function magazine(x: number, y: number, z: number): THREE.Group {
+  const g = new THREE.Group();
+  const disc = rod('cover', 'x', MAG_RADIUS + 40, x - 30, x + 30, y, z, 64);
+  addEdges(disc, 20);
+  g.add(disc, rod('coverDark', 'x', 70, x - 40, x + 40, y, z, 32));
+  // 홀더 모양 (테이퍼 + V 홈 플랜지 + 콜릿 너트), 축은 −X 쪽으로
+  const holderGeom = revolve([
+    [6, 70],
+    [14, 68],
+    [21, 38],
+    [31, 36],
+    [31, 31],
+    [27, 28],
+    [31, 25],
+    [31, 20],
+    [20, 18],
+    [17, 0],
+    [8, 0],
+  ], 24);
+  holderGeom.rotateY(-Math.PI / 2);
+  const holderMat = machineMaterial('steel');
+  const nutMat = machineMaterial('coverDark');
+  for (let i = 0; i < MAG_POCKETS; i++) {
+    const a = (i * 2 * Math.PI) / MAG_POCKETS;
+    const py = y + Math.cos(a) * MAG_RADIUS;
+    const pz = z + Math.sin(a) * MAG_RADIUS;
+    const holder = new THREE.Mesh(holderGeom, holderMat);
+    holder.position.set(x - 30, py, pz);
+    g.add(holder);
+    if (i % 4 === 0) {
+      // 꽂혀 있는 공구 (엔드밀·드릴 모양 원기둥)
+      const color = COLORS_IN_POCKET[(i / 4) % COLORS_IN_POCKET.length] ?? 0xd8b25a;
+      const len = 40 + ((i * 7) % 30);
+      const r = 4 + ((i * 3) % 5);
+      const tool = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), new THREE.MeshStandardMaterial({ color, metalness: 0.85, roughness: 0.3 }));
+      tool.rotation.z = Math.PI / 2;
+      tool.position.set(x - 30 - 70 - len / 2, py, pz);
+      g.add(tool);
+    }
+    // 포켓 번호판 (작은 어두운 판)
+    const tag = new THREE.Mesh(new THREE.BoxGeometry(4, 16, 10), nutMat);
+    tag.position.set(x - 32, y + Math.cos(a) * (MAG_RADIUS + 30), z + Math.sin(a) * (MAG_RADIUS + 30));
+    g.add(tag);
+  }
+  // 컬럼과 잇는 팔
+  g.add(slab('coverDark', x + 30, -COLUMN_WIDTH / 2, y - 60, y + 60, z - 60, z + 60));
+  return g;
+}
+
+/** 바이스: 고정 조(−Y)·움직이는 조(+Y)가 소재를 물고, +X 끝에 이송 나사와 손잡이. 조 윗면은 소재 윗면보다 6 아래 */
+function vise(stock: { min: Vec3; max: Vec3 }, top: number): THREE.Group {
+  const g = new THREE.Group();
+  const { min, max } = stock;
+  const jawTop = Math.max(top + 8, max.z - 6);
+  const x0 = min.x - 15;
+  const x1 = max.x + 15;
+  // 몸통 (소재 양옆 아래 안내 레일) + 고정 조 + 움직이는 조
+  g.add(slab('castingDark', x0 - 20, x1 + 60, min.y - 55, min.y - 30, top, top + 22));
+  g.add(slab('castingDark', x0 - 20, x1 + 60, max.y + 30, max.y + 55, top, top + 22));
+  g.add(slab('casting', x0, x1, min.y - 30, min.y, top, jawTop));
+  g.add(slab('casting', x0, x1, max.y, max.y + 30, top, jawTop));
+  // 조 판 (연마된 강판)
+  g.add(slab('steel', x0 + 5, x1 - 5, min.y - 4, min.y, top + 4, jawTop));
+  g.add(slab('steel', x0 + 5, x1 - 5, max.y, max.y + 4, top + 4, jawTop));
+  // 조 볼트
+  for (const bx of [x0 + 25, x1 - 25]) {
+    g.add(bolt(bx, min.y - 31, (top + jawTop) / 2, 'y', 6));
+    g.add(bolt(bx, max.y + 31, (top + jawTop) / 2, 'y', 6));
+  }
+  // 이송 나사 + 손잡이 (+Y 쪽 움직이는 조 뒤)
+  const cy = max.y + 70;
+  g.add(rod('steel', 'y', 9, max.y + 30, cy + 40, (x0 + x1) / 2, top + 14, 16));
+  g.add(rod('coverDark', 'x', 7, (x0 + x1) / 2 - 60, (x0 + x1) / 2 + 60, cy + 40, top + 14, 12));
+  return g;
+}
+
