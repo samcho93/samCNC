@@ -45,6 +45,9 @@ export class PathViewer {
   private pointerDown: { x: number; y: number } | undefined;
   private viewSize = DEFAULT_VIEW_SIZE_MM;
   private readonly workOrigin = new THREE.Group();
+  /** 소재·공구 등 경로 외 물체 */
+  private readonly extraGroup = new THREE.Group();
+  private focusObject: THREE.Object3D | undefined;
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -61,7 +64,10 @@ export class PathViewer {
     this.grid = new THREE.GridHelper(DEFAULT_VIEW_SIZE_MM * 2, 20, THEME.gridMajor, THEME.grid);
     this.grid.rotation.x = Math.PI / 2; // XY 평면에 눕힌다
     this.workOrigin.add(this.grid, new THREE.AxesHelper(20));
-    this.scene.add(this.workOrigin, this.pathGroup, this.highlightGroup);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(0.4, -0.6, 1);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.9), sun);
+    this.scene.add(this.workOrigin, this.extraGroup, this.pathGroup, this.highlightGroup);
 
     const el = this.renderer.domElement;
     el.addEventListener('pointerdown', (e) => (this.pointerDown = { x: e.clientX, y: e.clientY }));
@@ -83,6 +89,28 @@ export class PathViewer {
     this.rapidLines = makeLines(this.data.rapid, true, THEME.rapid);
     this.cutLines = makeLines(this.data.cut, false, THEME.cut);
     this.pathGroup.add(this.rapidLines, this.cutLines);
+    this.requestRender();
+  }
+
+  /** 소재·공구 같은 물체를 장면에 넣는다 */
+  add(object: THREE.Object3D): void {
+    this.extraGroup.add(object);
+    this.requestRender();
+  }
+
+  remove(object: THREE.Object3D): void {
+    this.extraGroup.remove(object);
+    this.requestRender();
+  }
+
+  setPathVisible(visible: boolean): void {
+    this.pathGroup.visible = visible;
+    this.requestRender();
+  }
+
+  /** 격자 높이(기계 Z). 소재 윗면과 겹치면 깜박이므로 소재 바닥 아래로 내린다 */
+  setGridZ(machineZ: number): void {
+    this.grid.position.z = machineZ - this.workOrigin.position.z;
     this.requestRender();
   }
 
@@ -118,13 +146,20 @@ export class PathViewer {
     this.requestRender();
   }
 
-  /** 경로 전체가 보이도록 맞춘다 */
+  /** 화면 맞춤에 함께 넣을 물체 (소재). 없으면 undefined */
+  setFocusObject(object: THREE.Object3D | undefined): void {
+    this.focusObject = object;
+  }
+
+  /** 가공 영역(절삭 이동 + 소재)이 보이도록 맞춘다. 절삭 이동이 없으면 경로 전체 */
   fit(): void {
-    const b = this.data?.bounds;
-    const center = b
-      ? new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2)
-      : new THREE.Vector3();
-    const size = b ? Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z, 1) : DEFAULT_VIEW_SIZE_MM;
+    const box = new THREE.Box3();
+    const b = this.data?.cutBounds ?? this.data?.bounds;
+    if (b) box.union(new THREE.Box3(new THREE.Vector3(b.min.x, b.min.y, b.min.z), new THREE.Vector3(b.max.x, b.max.y, b.max.z)));
+    if (this.focusObject) box.union(new THREE.Box3().setFromObject(this.focusObject));
+    const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+    const dims = box.isEmpty() ? undefined : box.getSize(new THREE.Vector3());
+    const size = dims ? Math.max(dims.x, dims.y, dims.z, 1) : DEFAULT_VIEW_SIZE_MM;
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     this.controls.target.copy(center);
     this.camera.position.copy(center).addScaledVector(dir, size * 4);
@@ -178,7 +213,7 @@ export class PathViewer {
   }
 
   /** 변화가 있을 때만 그린다 (저사양 PC 고려: 연속 렌더 루프 없음) */
-  private requestRender(): void {
+  requestRender(): void {
     if (this.frameRequested) return;
     this.frameRequested = true;
     requestAnimationFrame(() => {
@@ -203,6 +238,7 @@ export class PathViewer {
     this.raycaster.params.Line = { threshold: PICK_RADIUS_PX * worldPerPx };
     this.raycaster.setFromCamera(ndc, this.camera);
 
+    if (!this.pathGroup.visible) return;
     const targets = [this.cutLines, this.rapidLines].filter((o): o is THREE.LineSegments => o !== undefined);
     const hit = this.raycaster.intersectObjects(targets, false)[0];
     if (!hit || hit.index === undefined) return;

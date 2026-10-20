@@ -1,0 +1,166 @@
+/**
+ * 3축 머시닝센터 소재 절삭 시뮬레이터.
+ *
+ * 공구 끝 = 기계 좌표(게이지 라인) − **실제 공구 길이**(공구 목록). 공구 길이 보정값 H 가 실제 길이와 다르면
+ * 그만큼 과삭/미삭이 생긴다 — 학생이 보정 입력 실수를 눈으로 확인하게 하기 위함이다.
+ */
+
+import { polylineUpTo, tessellateMotion } from '../../interp/tessellate';
+import type { MachineSetup, Motion, WorkOffsetName } from '../../interp/types';
+import type { Vec3 } from '../../types';
+import { cutPolyline } from './cutter';
+import { createHeightMap, unionRect, type DirtyRect, type HeightMap } from './heightmap';
+import { toolProfile, type ToolDef, type ToolProfile, type ToolTable } from './tool';
+
+/** 기본 격자 해상도 [mm] (CLAUDE.md 8장) */
+export const DEFAULT_CELL_SIZE_MM = 0.25;
+
+/** 이보다 적게 깎이면 접촉으로 보지 않는다 [mm³] */
+const CONTACT_VOLUME_EPSILON = 1e-3;
+
+export interface SimSetup {
+  /** 직육면체 소재, 작업 좌표계 기준 [mm] */
+  stock: { min: Vec3; max: Vec3 };
+  /** 소재가 놓인 작업 좌표계 */
+  stockWorkOffset: WorkOffsetName;
+  tools: ToolTable;
+  cellSize: number;
+}
+
+/** 소재에 닿은 이동 (충돌 검사·채점 자료) */
+export interface MotionContact {
+  motionIndex: number;
+  blockIndex: number;
+  line: number;
+  removed: number;
+  /** 급속 이동 중 절삭 (충돌) */
+  rapid: boolean;
+  /** 주축 정지 상태에서 절삭 */
+  spindleOff: boolean;
+  tool: number;
+}
+
+export interface SimSummary {
+  cellSize: number;
+  stockVolume: number;
+  removedVolume: number;
+  contacts: MotionContact[];
+  /** 공구 목록에 없는 공구 번호 (그 이동은 깎지 않음) */
+  missingTools: number[];
+}
+
+export interface SimCursor {
+  index: number;
+  fraction: number;
+}
+
+export class MillSimulator {
+  readonly map: HeightMap;
+  private cursor: SimCursor = { index: 0, fraction: 0 };
+  private readonly polylines = new Map<number, Vec3[]>();
+  private readonly profiles = new Map<number, ToolProfile>();
+  private readonly contacts = new Map<number, MotionContact>();
+  private readonly missingTools = new Set<number>();
+  private removedVolume = 0;
+
+  constructor(
+    private readonly motions: readonly Motion[],
+    machine: MachineSetup,
+    private readonly sim: SimSetup,
+  ) {
+    const w = machine.workOffsets[sim.stockWorkOffset];
+    this.map = createHeightMap(
+      {
+        min: { x: w.x + sim.stock.min.x, y: w.y + sim.stock.min.y, z: w.z + sim.stock.min.z },
+        max: { x: w.x + sim.stock.max.x, y: w.y + sim.stock.max.y, z: w.z + sim.stock.max.z },
+      },
+      sim.cellSize,
+    );
+  }
+
+  get position(): SimCursor {
+    return { ...this.cursor };
+  }
+
+  /** 현재 위치에서 (index, fraction) 까지 깎는다. 뒤로 가는 요청은 무시한다 (되감기는 새 시뮬레이터). */
+  cutTo(index: number, fraction: number): DirtyRect | undefined {
+    const end = Math.min(index, this.motions.length);
+    let dirty: DirtyRect | undefined;
+    let { index: i } = this.cursor;
+    if (end < i || (end === i && fraction <= this.cursor.fraction)) return undefined;
+
+    for (; i <= end && i < this.motions.length; i++) {
+      const f = i === end ? fraction : 1;
+      if (f <= 0) continue;
+      dirty = unionRect(dirty, this.cutMotion(i, f));
+    }
+    this.cursor = end >= this.motions.length ? { index: this.motions.length, fraction: 0 } : { index: end, fraction };
+    if (this.cursor.fraction >= 1) this.cursor = { index: end + 1, fraction: 0 };
+    return dirty;
+  }
+
+  runToEnd(): DirtyRect | undefined {
+    return this.cutTo(this.motions.length, 0);
+  }
+
+  summary(): SimSummary {
+    const m = this.map;
+    return {
+      cellSize: m.cell,
+      stockVolume: m.nx * m.ny * m.cell * m.cell * (m.top - m.bottom),
+      removedVolume: this.removedVolume,
+      contacts: [...this.contacts.values()]
+        .filter((c) => c.removed > CONTACT_VOLUME_EPSILON)
+        .sort((a, b) => a.motionIndex - b.motionIndex)
+        .map((c) => ({ ...c })),
+      missingTools: [...this.missingTools].sort((a, b) => a - b),
+    };
+  }
+
+  /** 이동 i 의 처음부터 비율 f 까지 깎는다 (이미 깎인 부분을 다시 지나도 결과는 같다) */
+  private cutMotion(i: number, f: number): DirtyRect | undefined {
+    const m = this.motions[i];
+    if (!m) return undefined;
+    const tool = this.toolFor(m);
+    if (!tool) return undefined;
+    let pts = this.polylines.get(i);
+    if (!pts) {
+      pts = tessellateMotion(m, tool.def.length);
+      this.polylines.set(i, pts);
+    }
+    const path = f >= 1 ? pts : polylineUpTo(pts, f);
+    const { removed, dirty } = cutPolyline(this.map, path, tool.def.diameter / 2, tool.profile);
+    if (removed > 0) {
+      this.removedVolume += removed;
+      const prev = this.contacts.get(i);
+      if (prev) prev.removed += removed;
+      else {
+        this.contacts.set(i, {
+          motionIndex: i,
+          blockIndex: m.source.blockIndex,
+          line: m.source.line,
+          removed,
+          rapid: m.kind === 'rapid',
+          spindleOff: m.ctx.spindleDir === 'off',
+          tool: m.ctx.tool,
+        });
+      }
+    }
+    return dirty;
+  }
+
+  private toolFor(m: Motion): { def: ToolDef; profile: ToolProfile } | undefined {
+    const n = m.ctx.tool;
+    const def = this.sim.tools[n];
+    if (!def) {
+      if (n !== 0) this.missingTools.add(n);
+      return undefined;
+    }
+    let profile = this.profiles.get(n);
+    if (!profile) {
+      profile = toolProfile(def);
+      this.profiles.set(n, profile);
+    }
+    return { def, profile };
+  }
+}

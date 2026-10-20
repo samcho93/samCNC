@@ -80,6 +80,17 @@ export class NcEditor {
     this.setCurrentLine(line, false);
   }
 
+  /** 줄을 표시만 하고 커서·포커스는 건드리지 않는다 (재생 중 실행 블록 표시) */
+  markLine(line: number): void {
+    const lh = this.lineHeight();
+    const top = (line - 1) * lh;
+    const view = this.textarea.clientHeight;
+    if (top < this.textarea.scrollTop || top + lh > this.textarea.scrollTop + view) {
+      this.textarea.scrollTop = Math.max(0, top - view / 3);
+    }
+    this.setCurrentLine(line, false);
+  }
+
   private updateCursorLine(): void {
     const before = this.textarea.value.slice(0, this.textarea.selectionStart);
     this.setCurrentLine(before.split('\n').length, true);

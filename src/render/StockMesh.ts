@@ -1,0 +1,201 @@
+/**
+ * 높이맵 소재 메시. 격자 중심마다 정점 하나 (윗면) + 둘레 옆면 + 바닥면.
+ * 깎인 영역만 부분 갱신한다 (매 프레임 전체 재계산 금지).
+ */
+
+import * as THREE from 'three';
+import type { DirtyRect } from '../core/sim/mill/heightmap';
+import type { GridInfo } from '../core/sim/protocol';
+import { THEME } from './theme';
+
+/** 이보다 낮아지면 "깎인 면"으로 색칠 [mm] */
+const CUT_COLOR_EPSILON_MM = 1e-3;
+
+export class StockMesh {
+  readonly object = new THREE.Group();
+  private readonly heights: Float32Array;
+  private readonly top: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+  private readonly skirt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+  private readonly uncut = new THREE.Color(THEME.stock);
+  private readonly cut = new THREE.Color(THEME.stockCut);
+
+  constructor(
+    private readonly grid: GridInfo,
+    heights: Float32Array,
+  ) {
+    this.heights = heights;
+    this.top = this.buildTop();
+    this.skirt = this.buildSkirt();
+    this.object.add(this.top, this.skirt, this.buildBottom());
+  }
+
+  /** 워커가 보낸 변경 영역을 반영한다 */
+  applyPatch(rect: DirtyRect, data: Float32Array): void {
+    const { nx } = this.grid;
+    const w = rect.i1 - rect.i0 + 1;
+    for (let j = rect.j0; j <= rect.j1; j++) {
+      this.heights.set(data.subarray((j - rect.j0) * w, (j - rect.j0 + 1) * w), j * nx + rect.i0);
+    }
+    this.updateTop(rect);
+    this.updateSkirt();
+  }
+
+  dispose(): void {
+    for (const child of this.object.children) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
+  }
+
+  private x(i: number): number {
+    return this.grid.originX + (i + 0.5) * this.grid.cell;
+  }
+
+  private y(j: number): number {
+    return this.grid.originY + (j + 0.5) * this.grid.cell;
+  }
+
+  private h(i: number, j: number): number {
+    const { nx, ny } = this.grid;
+    const ci = Math.min(nx - 1, Math.max(0, i));
+    const cj = Math.min(ny - 1, Math.max(0, j));
+    return this.heights[cj * nx + ci] ?? this.grid.bottom;
+  }
+
+  private buildTop(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> {
+    const { nx, ny } = this.grid;
+    const n = nx * ny;
+    const pos = new Float32Array(n * 3);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = (j * nx + i) * 3;
+        pos[k] = this.x(i);
+        pos[k + 1] = this.y(j);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+
+    const quads = Math.max(0, nx - 1) * Math.max(0, ny - 1);
+    const index = n > 65535 ? new Uint32Array(quads * 6) : new Uint16Array(quads * 6);
+    let q = 0;
+    for (let j = 0; j + 1 < ny; j++) {
+      for (let i = 0; i + 1 < nx; i++) {
+        const a = j * nx + i;
+        const b = a + 1;
+        const c = a + nx;
+        const d = c + 1;
+        index.set([a, b, d, a, d, c], q);
+        q += 6;
+      }
+    }
+    geom.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.writeTop(mesh.geometry, { i0: 0, j0: 0, i1: nx - 1, j1: ny - 1 });
+    geom.computeBoundingSphere();
+    return mesh;
+  }
+
+  private updateTop(rect: DirtyRect): void {
+    const geom = this.top.geometry;
+    // 법선은 이웃 격자에 따라 바뀌므로 한 칸 넓혀 갱신
+    const r = {
+      i0: Math.max(0, rect.i0 - 1),
+      j0: Math.max(0, rect.j0 - 1),
+      i1: Math.min(this.grid.nx - 1, rect.i1 + 1),
+      j1: Math.min(this.grid.ny - 1, rect.j1 + 1),
+    };
+    this.writeTop(geom, r);
+    const start = r.j0 * this.grid.nx * 3;
+    const count = (r.j1 - r.j0 + 1) * this.grid.nx * 3;
+    for (const name of ['position', 'normal', 'color'] as const) {
+      const attr = geom.getAttribute(name) as THREE.BufferAttribute;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(start, count);
+      attr.needsUpdate = true;
+    }
+  }
+
+  private writeTop(geom: THREE.BufferGeometry, r: DirtyRect): void {
+    const { nx, cell, top } = this.grid;
+    const pos = (geom.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+    const nor = (geom.getAttribute('normal') as THREE.BufferAttribute).array as Float32Array;
+    const col = (geom.getAttribute('color') as THREE.BufferAttribute).array as Float32Array;
+    for (let j = r.j0; j <= r.j1; j++) {
+      for (let i = r.i0; i <= r.i1; i++) {
+        const k = (j * nx + i) * 3;
+        const z = this.h(i, j);
+        pos[k + 2] = z;
+        const gx = (this.h(i + 1, j) - this.h(i - 1, j)) / (2 * cell);
+        const gy = (this.h(i, j + 1) - this.h(i, j - 1)) / (2 * cell);
+        const len = Math.hypot(gx, gy, 1);
+        nor[k] = -gx / len;
+        nor[k + 1] = -gy / len;
+        nor[k + 2] = 1 / len;
+        const c = z < top - CUT_COLOR_EPSILON_MM ? this.cut : this.uncut;
+        col[k] = c.r;
+        col[k + 1] = c.g;
+        col[k + 2] = c.b;
+      }
+    }
+  }
+
+  /** 둘레를 따라 윗면 높이 ~ 바닥을 잇는 옆면 */
+  private perimeter(): [number, number][] {
+    const { nx, ny } = this.grid;
+    const pts: [number, number][] = [];
+    for (let i = 0; i < nx; i++) pts.push([i, 0]);
+    for (let j = 1; j < ny; j++) pts.push([nx - 1, j]);
+    for (let i = nx - 2; i >= 0; i--) pts.push([i, ny - 1]);
+    for (let j = ny - 2; j > 0; j--) pts.push([0, j]);
+    return pts;
+  }
+
+  private buildSkirt(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> {
+    const per = this.perimeter();
+    const n = per.length;
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 2 * 3), 3));
+    const index: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const a = k * 2;
+      const b = ((k + 1) % n) * 2;
+      index.push(a, a + 1, b + 1, a, b + 1, b);
+    }
+    geom.setIndex(index);
+    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.stockSide, side: THREE.DoubleSide }));
+    this.writeSkirt(geom);
+    return mesh;
+  }
+
+  private writeSkirt(geom: THREE.BufferGeometry): void {
+    const attr = geom.getAttribute('position') as THREE.BufferAttribute;
+    const pos = attr.array as Float32Array;
+    this.perimeter().forEach(([i, j], k) => {
+      const x = this.x(i);
+      const y = this.y(j);
+      pos.set([x, y, this.h(i, j), x, y, this.grid.bottom], k * 6);
+    });
+    attr.needsUpdate = true;
+    geom.computeVertexNormals();
+    geom.computeBoundingSphere();
+  }
+
+  private updateSkirt(): void {
+    this.writeSkirt(this.skirt.geometry);
+  }
+
+  private buildBottom(): THREE.Mesh {
+    const { nx, ny, cell, bottom } = this.grid;
+    const w = (nx - 1) * cell;
+    const h = (ny - 1) * cell;
+    const geom = new THREE.PlaneGeometry(w, h);
+    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.stockSide, side: THREE.DoubleSide }));
+    mesh.position.set(this.x(0) + w / 2, this.y(0) + h / 2, bottom);
+    return mesh;
+  }
+}

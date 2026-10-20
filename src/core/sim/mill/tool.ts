@@ -1,0 +1,55 @@
+/**
+ * 머시닝센터 공구 형상. 공구 끝(가장 낮은 점)을 원점으로, 반경 r 위치의 공구 바닥 높이를 돌려준다.
+ */
+
+export type ToolKind = 'flat' | 'ball' | 'bull' | 'drill';
+
+export interface ToolDef {
+  kind: ToolKind;
+  /** 지름 [mm] */
+  diameter: number;
+  /** 불노즈 코너 반경 [mm] (bull 만) */
+  cornerRadius?: number;
+  /** 드릴 선단각 [deg] (drill 만, 기본 118°) */
+  pointAngleDeg?: number;
+  /** 실제 공구 길이: 주축 게이지 라인 ~ 공구 끝 [mm] */
+  length: number;
+  /** 날 길이 [mm] (충돌 검사용, 이후 단계) */
+  fluteLength: number;
+  /** 화면 표시용 이름 */
+  name?: string;
+}
+
+/** 공구 번호 T → 공구 */
+export type ToolTable = Record<number, ToolDef>;
+
+const DEFAULT_DRILL_POINT_ANGLE_DEG = 118;
+const DEG_TO_RAD = Math.PI / 180;
+
+/** 공구 바닥 높이 함수: 반경 r [mm] → 공구 끝 기준 높이 [mm]. r 이 공구 밖이면 undefined */
+export type ToolProfile = (r: number) => number | undefined;
+
+export function toolProfile(tool: ToolDef): ToolProfile {
+  const R = tool.diameter / 2;
+  switch (tool.kind) {
+    case 'flat':
+      return (r) => (r <= R ? 0 : undefined);
+    case 'ball':
+      return (r) => (r <= R ? R - Math.sqrt(Math.max(0, R * R - r * r)) : undefined);
+    case 'bull': {
+      const rc = Math.min(Math.max(tool.cornerRadius ?? 0, 0), R);
+      const flatR = R - rc;
+      return (r) => {
+        if (r > R) return undefined;
+        if (r <= flatR) return 0;
+        const d = r - flatR;
+        return rc - Math.sqrt(Math.max(0, rc * rc - d * d));
+      };
+    }
+    case 'drill': {
+      const half = ((tool.pointAngleDeg ?? DEFAULT_DRILL_POINT_ANGLE_DEG) / 2) * DEG_TO_RAD;
+      const k = 1 / Math.tan(half);
+      return (r) => (r <= R ? r * k : undefined);
+    }
+  }
+}

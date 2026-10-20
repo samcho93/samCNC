@@ -6,9 +6,11 @@
 import { checkProgram, type CheckResult } from '../core/check';
 import { defaultSetup, interpret, isMotion, type MachineSetup } from '../core/interp';
 import { CheckCode, InterpCode } from '../core/messages';
+import { DEFAULT_CELL_SIZE_MM, type SimSetup } from '../core/sim/mill/simulator';
 import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
 import { NcEditor } from './editor';
+import { SimPlayer } from './player';
 import { SAMPLE_PROGRAM } from './sample';
 import { STRINGS } from './strings';
 
@@ -28,8 +30,25 @@ function demoSetup(): MachineSetup {
   return s;
 }
 
+/**
+ * 시연용 소재와 공구 목록 (작업 좌표 기준). 공구 길이는 H 보정값과 같게 두었다.
+ * 소재 X-5~85 Y-5~65 Z-20~0, T1 플랫 D10 (길이 100), T2 드릴 D6 (길이 120)
+ */
+function demoSimSetup(): SimSetup {
+  return {
+    stock: { min: { x: -5, y: -5, z: -20 }, max: { x: 85, y: 65, z: 0 } },
+    stockWorkOffset: 'G54',
+    tools: {
+      1: { kind: 'flat', diameter: 10, length: 100, fluteLength: 25, name: 'FLAT D10' },
+      2: { kind: 'drill', diameter: 6, length: 120, fluteLength: 40, name: 'DRILL D6' },
+    },
+    cellSize: DEFAULT_CELL_SIZE_MM,
+  };
+}
+
 export function mountApp(root: HTMLElement): void {
   const setup = demoSetup();
+  const simSetup = demoSimSetup();
   root.innerHTML = '';
   root.className = 'app';
 
@@ -58,7 +77,16 @@ export function mountApp(root: HTMLElement): void {
     legendItem('legend-cut', STRINGS.legendCut),
     legendItem('legend-highlight', STRINGS.legendHighlight),
   );
-  right.append(text('h2', STRINGS.viewTitle), toolbar, viewHost, legend, status, text('p', STRINGS.pathHint, 'hint'));
+  const playerHost = h('div', 'player-host');
+  right.append(
+    text('h2', `${STRINGS.viewTitle} · ${STRINGS.simTitle}`),
+    toolbar,
+    viewHost,
+    legend,
+    playerHost,
+    status,
+    text('p', STRINGS.pathHint, 'hint'),
+  );
 
   const main = h('main', 'app-main');
   main.append(left, right);
@@ -88,6 +116,24 @@ export function mountApp(root: HTMLElement): void {
   for (const [dir, label] of views) toolbar.append(button(label, () => viewer?.setView(dir)));
   toolbar.append(button(STRINGS.viewFit, () => viewer?.fit()));
 
+  let player: SimPlayer | undefined;
+  if (viewer) {
+    player = new SimPlayer({
+      viewer,
+      machine: setup,
+      sim: simSetup,
+      onBlock: (blockIndex) => {
+        const block = blockIndex === undefined ? undefined : result?.parse.blocks[blockIndex];
+        viewer?.highlightBlock(blockIndex);
+        if (block) {
+          editor.markLine(block.line);
+          status.textContent = STRINGS.selectedBlock(block.line, block.text);
+        }
+      },
+    });
+    playerHost.append(player.element);
+  }
+
   let result: CheckResult | undefined;
   let firstRun = true;
 
@@ -115,6 +161,7 @@ export function mountApp(root: HTMLElement): void {
     const motions = run.timeline.filter(isMotion);
     summary.textContent = `${STRINGS.parseSummary(result.parse.blocks.length, errors, warnings)} · ${STRINGS.interpSummary(motions.length, run.totalTimeSec)}`;
     viewer?.setMotions(motions);
+    player?.load(run.timeline);
     if (firstRun) viewer?.fit();
     firstRun = false;
     status.textContent = STRINGS.noSelection;

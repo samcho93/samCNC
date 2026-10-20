@@ -9,4 +9,12 @@ export const THEME = {
   cut: 0x52b7e8,
   /** 선택한 블록 */
   highlight: 0xff4f6d,
+  /** 소재 원래 면 / 깎인 면 / 옆면 */
+  stock: 0xb8c0c8,
+  stockCut: 0x8fc1e3,
+  stockSide: 0x8e979f,
+  /** 공구 날부 / 생크 / 홀더 */
+  toolFlute: 0xe8c45a,
+  toolShank: 0xc9ced3,
+  holder: 0x5b636b,
 } as const;
