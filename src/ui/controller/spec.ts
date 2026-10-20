@@ -16,6 +16,10 @@ import { latheReportOptions } from '../../core/lathe/pipeline';
 import { collisionDiagnostic } from '../../core/sim/collision/report';
 import type { Collision } from '../../core/sim/collision/types';
 import type { Diagnostic, Vec3 } from '../../core/types';
+import { LatheMachine } from '../../render/machine/latheMachine';
+import { MillMachine } from '../../render/machine/millMachine';
+import type { MachineModel } from '../../render/machine/types';
+import type { PathViewer } from '../../render/PathViewer';
 import { POWER_ON_POSITION, type ConfigStore } from '../config';
 import type { LatheConfigStore } from '../latheConfig';
 import { latheDisplayMotions } from '../machines';
@@ -49,6 +53,8 @@ export interface ControllerSpec {
   /** 원점 복귀한 상태에서 현재 보정값으로 프로그램을 실행했을 때의 경로 (표시용) */
   preview(program: CheckResult): Motion[];
   collisionAlarm(c: Collision): Diagnostic;
+  /** 3D 기계 모델 (외관·내부·축 이송) */
+  createMachine(viewer: PathViewer): MachineModel;
 }
 
 export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
@@ -66,6 +72,7 @@ export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
     onTablesChange: (fn) => store.onChange(fn),
     preview: (prog) => interpret(prog.parse, setup, initialInterpState(setup)).timeline.filter(isMotion),
     collisionAlarm: (col) => collisionDiagnostic(col, sim.tools),
+    createMachine: () => new MillMachine({ travel: setup.travel, tableTopZ: (sim.stockOrigin ?? setup.workOffsets[sim.stockWorkOffset]).z + sim.stock.min.z }),
   };
 }
 
@@ -84,5 +91,11 @@ export function latheSpec(store: LatheConfigStore, sink: MotionSink): Controller
     onTablesChange: (fn) => store.onChange(fn),
     preview: (prog) => latheDisplayMotions(sim, interpretLathe(prog.parse, setup).timeline.filter(isMotion)),
     collisionAlarm: (col) => collisionDiagnostic(col, {}, latheReportOptions(sim)),
+    createMachine: (viewer) =>
+      new LatheMachine({
+        axisX: sim.stockOrigin.x,
+        chuckBackZ: sim.stockOrigin.z - sim.stock.stickOut - sim.stock.chuckLength,
+        toWorld: (p) => viewer.contentToWorld(p),
+      }),
   };
 }

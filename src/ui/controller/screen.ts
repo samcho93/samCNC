@@ -10,6 +10,7 @@ import { PathViewer, type ViewDirection } from '../../render/PathViewer';
 import { button, h, text } from '../dom';
 import { SimClient } from '../simClient';
 import { CTRL, STRINGS } from '../strings';
+import type { MachineModel } from '../../render/machine/types';
 import type { StockVisual } from '../visuals';
 import { ControllerDisplay } from './display';
 import { OperatorPanel } from './panel';
@@ -35,6 +36,8 @@ export class ControllerScreen {
   private readonly sim = new SimClient();
   private readonly markers = new CollisionMarkers();
   private stock: StockVisual | undefined;
+  private machine: MachineModel | undefined;
+  private machineVisible = true;
   private seenCollisions = 0;
   private collisionPoints: Motion['end'][] = [];
   private visible = false;
@@ -74,6 +77,9 @@ export class ControllerScreen {
       this.viewer.setExtraFocus([spec.visuals.toolObject]);
       this.viewer.add(this.markers.object);
       this.viewer.onPick = () => undefined;
+      this.machine = spec.createMachine(this.viewer);
+      this.viewer.addWorld(this.machine.world);
+      this.viewer.add(this.machine.content);
     } catch {
       viewHost.append(text('p', STRINGS.webglUnavailable, 'hint'));
     }
@@ -102,7 +108,28 @@ export class ControllerScreen {
       });
       toolbar.append(sectionBtn);
     }
-    toolbar.append(button(CTRL.newStock, () => this.newStock()), this.timeScaleSelect());
+    const machineBtn = button(CTRL.viewMachine, () => {
+      this.machineVisible = !this.machineVisible;
+      machineBtn.classList.toggle('active', this.machineVisible);
+      this.showMachine();
+    });
+    machineBtn.classList.add('active');
+    const coverBtn = button(CTRL.viewCover, () => {
+      const on = !coverBtn.classList.contains('active');
+      coverBtn.classList.toggle('active', on);
+      this.machine?.setCover(on);
+      this.viewer?.requestRender();
+    });
+    coverBtn.classList.add('active');
+    toolbar.append(
+      machineBtn,
+      coverBtn,
+      button(CTRL.viewWholeMachine, () => {
+        if (this.machine && this.machineVisible) this.viewer?.fitObject(this.machine.world);
+      }),
+      button(CTRL.newStock, () => this.newStock()),
+      this.timeScaleSelect(),
+    );
 
     this.sim.onReady = (grid, heights) => {
       if (this.stock) {
@@ -177,12 +204,14 @@ export class ControllerScreen {
     if (key !== this.lastMachine) {
       this.lastMachine = key;
       this.spec.visuals.placeTool(c.state.tool, m);
+      this.moveMachine();
       this.viewer?.requestRender();
     }
     const live = c.liveContext();
     if (this.spec.visuals.spin(dt, (live.spindleRpm * c.overrides.spindle) / 100, live.spindleDir)) this.viewer?.requestRender();
     if (c.version !== this.lastVersion) {
       this.lastVersion = c.version;
+      this.machine?.setRunState(c.run);
       this.display.update();
       this.panel.update();
       const cur = c.currentBlock;
@@ -196,6 +225,23 @@ export class ControllerScreen {
     const prog = this.controller.program;
     if (!prog || !this.viewer) return;
     this.viewer.setMotions(this.spec.preview(prog));
+  }
+
+  /** 기계 축 이송 표시: 머시닝센터는 테이블·새들·주축 머리, 선반은 캐리지·크로스 슬라이드 */
+  private moveMachine(): void {
+    if (!this.machine || !this.viewer) return;
+    const m = this.controller.state.machine;
+    this.machine.update(m);
+    const o = this.machineVisible ? this.machine.contentOffset(m) : { x: 0, y: 0, z: 0 };
+    this.viewer.setContentOffset(o.x, o.y, o.z);
+  }
+
+  private showMachine(): void {
+    if (!this.machine) return;
+    this.machine.world.visible = this.machineVisible;
+    this.machine.content.visible = this.machineVisible;
+    this.moveMachine();
+    this.viewer?.requestRender();
   }
 
   /** 공구 끝을 가운데에 두고 가까이 (공구 보정 측정할 때) */

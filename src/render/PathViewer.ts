@@ -23,6 +23,8 @@ const GAP_MM = 1.5;
 const FIT_MARGIN = 1.3;
 /** 환경 조명 흐림 정도 (금속 반사를 부드럽게) */
 const ENVIRONMENT_BLUR = 0.04;
+/** 선반 베드 경사각 [deg]: X 축(공구대 이동 방향)이 수직에서 뒤쪽으로 이만큼 기운다 (슬랜트 베드) */
+export const LATHE_SLANT_DEG = 45;
 /** 경로가 없을 때 기본으로 보여줄 크기 [mm] */
 const DEFAULT_VIEW_SIZE_MM = 100;
 
@@ -57,6 +59,12 @@ export class PathViewer {
    * 화면 좌표로 돌린다: 선반 Z → 화면 오른쪽, 선반 X → 화면 위.
    */
   private readonly content = new THREE.Group();
+  /** 기계 좌표 → 화면 좌표 (선반이면 경사 평면으로 돌림) */
+  private readonly baseMatrix = new THREE.Matrix4();
+  /** 내용 전체를 옮기는 양 (머시닝센터 테이블 이송: 주축은 그대로, 테이블·소재가 움직인다) */
+  private readonly contentOffset = new THREE.Vector3();
+  /** 움직이지 않는 기계 부분 (베이스·컬럼·커버 등, 화면 좌표) */
+  private readonly worldGroup = new THREE.Group();
   private lathe = false;
   /** 단면 보기: 화면 −y 쪽 절반을 잘라낸다 (userData.sectionable 인 물체만) */
   private readonly sectionPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
@@ -85,7 +93,8 @@ export class PathViewer {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), ENVIRONMENT_BLUR).texture;
     pmrem.dispose();
     this.content.add(this.workOrigin, this.extraGroup, this.pathGroup, this.highlightGroup);
-    this.scene.add(this.content);
+    this.content.matrixAutoUpdate = false;
+    this.scene.add(this.content, this.worldGroup);
     this.renderer.localClippingEnabled = true;
 
     const el = this.renderer.domElement;
@@ -118,17 +127,68 @@ export class PathViewer {
   setLatheMode(on: boolean): void {
     if (on === this.lathe) return;
     this.lathe = on;
-    this.content.matrixAutoUpdate = false;
     if (on) {
-      // 열 벡터: x_l → 화면 z, y_l → 화면 −y, z_l → 화면 x  (행렬식 +1)
-      this.content.matrix.set(0, 0, 1, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1);
+      // 열 벡터 (슬랜트 각 θ): x_l → (0, sinθ, cosθ) 뒤로 기운 위쪽, y_l → (0, −cosθ, sinθ), z_l → 화면 x (행렬식 +1)
+      const { s, c } = slant();
+      this.baseMatrix.set(0, 0, 1, 0, s, -c, 0, 0, c, s, 0, 0, 0, 0, 0, 1);
       this.grid.rotation.x = 0; // 격자를 선반 XZ 평면에
     } else {
-      this.content.matrix.identity();
+      this.baseMatrix.identity();
       this.grid.rotation.x = Math.PI / 2;
     }
-    this.content.updateMatrixWorld(true);
+    this.applyContentMatrix();
+    this.updateSectionPlane();
     this.setView(on ? 'front' : 'iso');
+  }
+
+  /** 내용(경로·소재·공구) 전체를 옮긴다: 머시닝센터에서 테이블이 움직이는 모습 (화면 좌표) */
+  setContentOffset(x: number, y: number, z: number): void {
+    if (this.contentOffset.x === x && this.contentOffset.y === y && this.contentOffset.z === z) return;
+    this.contentOffset.set(x, y, z);
+    this.applyContentMatrix();
+    this.requestRender();
+  }
+
+  /** 기계 좌표(선반이면 선반 좌표)의 점이 옮기기 전 화면 좌표에서 어디인지 (고정 기계 부분 배치용) */
+  contentToWorld(p: { x: number; y: number; z: number }): THREE.Vector3 {
+    return new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.baseMatrix);
+  }
+
+  /** 움직이지 않는 기계 부분 (화면 좌표) */
+  addWorld(object: THREE.Object3D): void {
+    this.worldGroup.add(object);
+    this.requestRender();
+  }
+
+  removeWorld(object: THREE.Object3D): void {
+    this.worldGroup.remove(object);
+    this.requestRender();
+  }
+
+  /** 기계 전체가 보이도록 (화면 좌표의 물체) */
+  fitObject(object: THREE.Object3D): void {
+    const box = new THREE.Box3().setFromObject(object);
+    if (box.isEmpty()) return;
+    const dims = box.getSize(new THREE.Vector3());
+    this.frame(box.getCenter(new THREE.Vector3()), Math.max(dims.x, dims.y, dims.z, 1));
+  }
+
+  private applyContentMatrix(): void {
+    this.content.matrix.makeTranslation(this.contentOffset.x, this.contentOffset.y, this.contentOffset.z).multiply(this.baseMatrix);
+    this.content.updateMatrixWorld(true);
+  }
+
+  /** 선반 단면: 주축 중심선을 지나고 선반 −y 쪽(뒤쪽 절반)을 남기는 평면 */
+  private updateSectionPlane(): void {
+    const plane = this.sectionPlanes[0];
+    if (!plane) return;
+    if (!this.lathe) {
+      plane.set(new THREE.Vector3(0, 1, 0), 0);
+      return;
+    }
+    const { s, c } = slant();
+    const axis = this.contentToWorld(this.workOrigin.position);
+    plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, c, -s), axis);
   }
 
   get isLathe(): boolean {
@@ -179,6 +239,7 @@ export class PathViewer {
   /** 격자와 좌표축을 작업 좌표계 원점(기계 좌표)에 놓는다 */
   setWorkOrigin(x: number, y: number, z: number): void {
     this.workOrigin.position.set(x, y, z);
+    this.updateSectionPlane();
     this.requestRender();
   }
 
@@ -251,10 +312,12 @@ export class PathViewer {
   }
 
   setView(view: ViewDirection): void {
+    const { s, c } = slant();
     const dirs: Record<ViewDirection, THREE.Vector3> = {
       iso: new THREE.Vector3(1, -1, 1),
       top: new THREE.Vector3(0, -0.0001, 1),
-      front: new THREE.Vector3(0, -1, 0),
+      // 선반 정면: 경사진 X-Z 평면에 수직으로 (X 가 화면 위, 치수가 그대로 보인다)
+      front: this.lathe ? new THREE.Vector3(0, -c, s) : new THREE.Vector3(0, -1, 0),
       right: new THREE.Vector3(1, 0, 0),
     };
     this.camera.position.copy(this.controls.target).add(dirs[view].normalize());
@@ -349,4 +412,9 @@ function disposeChildren(group: THREE.Group): void {
       (child.material as THREE.Material).dispose();
     }
   }
+}
+
+function slant(): { s: number; c: number } {
+  const t = (LATHE_SLANT_DEG * Math.PI) / 180;
+  return { s: Math.sin(t), c: Math.cos(t) };
 }
