@@ -1,16 +1,6 @@
-/**
- * 코어 진단 메시지 카탈로그 (한국어).
- * 사용자에게 보이는 진단 문구는 이 파일 한 곳에서 관리한다.
- * (core는 ui/에 의존할 수 없으므로 진단 문구는 core 안에 둔다. UI 문구는 ui/strings.ts)
- */
+/** 파서(구문) 단계 진단 메시지 */
 
-import type { Severity } from './types';
-
-export interface MessageDef {
-  severity: Severity;
-  message: string;
-  hint?: string;
-}
+import { resolveMessage, type MessageDef, type MessageParams } from './common';
 
 /** 파서(구문) 단계 진단 코드 */
 export const SyntaxCode = {
@@ -30,12 +20,6 @@ export const SyntaxCode = {
 } as const;
 
 export type SyntaxCodeValue = (typeof SyntaxCode)[keyof typeof SyntaxCode];
-
-type Params = Record<string, string | number>;
-
-function fill(template: string, params: Params): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(params[key] ?? `{${key}}`));
-}
 
 const SYNTAX_MESSAGES: Record<SyntaxCodeValue, MessageDef> = {
   [SyntaxCode.UnclosedComment]: {
@@ -102,9 +86,6 @@ const SYNTAX_MESSAGES: Record<SyntaxCodeValue, MessageDef> = {
   },
 };
 
-export function syntaxMessage(code: SyntaxCodeValue, params: Params = {}): MessageDef {
-  const def = SYNTAX_MESSAGES[code];
-  const out: MessageDef = { severity: def.severity, message: fill(def.message, params) };
-  if (def.hint !== undefined) out.hint = fill(def.hint, params);
-  return out;
+export function syntaxMessage(code: SyntaxCodeValue, params: MessageParams = {}): MessageDef {
+  return resolveMessage(SYNTAX_MESSAGES[code], params);
 }
