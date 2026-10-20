@@ -24,6 +24,9 @@ import latheG71Two from './lathe/L04-g71-two-block.nc?raw';
 import latheG71One from './lathe/L05-g71-one-block.nc?raw';
 import latheG71Errors from './lathe/L12-g71-errors.nc?raw';
 import latheG71Concave from './lathe/L13-g71-concave.nc?raw';
+import latheThreadTwo from './lathe/L06-thread-two-block.nc?raw';
+import latheThreadOne from './lathe/L07-thread-one-block.nc?raw';
+import latheThreadErrors from './lathe/L14-thread-errors.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
@@ -195,6 +198,22 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'lathe',
+    id: 'L06-thread-two-block',
+    category: 'normal',
+    title: '나사 축: G71·G70 → G75 홈 → G76 나사 (두 줄 형식)',
+    description: 'M30×1.5 나사 축입니다. 나사 끝에 릴리프 홈(G75)을 파고 G76 으로 나사를 깎습니다. 단면 보기로 나사산을 보세요.',
+    source: latheThreadTwo,
+  },
+  {
+    machine: 'lathe',
+    id: 'L07-thread-one-block',
+    category: 'normal',
+    title: '나사 축 (한 줄 형식)',
+    description: '같은 부품을 한 줄 형식 G71·G75·G76 으로 가공합니다. P·Q·D·I·K 는 소수점 없이 0.001mm 단위입니다.',
+    source: latheThreadOne,
+  },
+  {
+    machine: 'lathe',
     id: 'L11-lathe-errors',
     category: 'error',
     title: '선반 오류 찾기',
@@ -216,6 +235,14 @@ export const SAMPLES: readonly Sample[] = [
     title: 'G71 이 멈추는 형상',
     description: '문법은 맞지만 G71 이 실행되지 않습니다. 형상을 따라가며 지름 변화를 살펴보세요.',
     source: latheG71Concave,
+  },
+  {
+    machine: 'lathe',
+    id: 'L14-thread-errors',
+    category: 'error',
+    title: '나사 가공 오류 찾기',
+    description: '나사를 깎기 전 주축 지령, 나사산 높이, 빠진 값을 확인하세요.',
+    source: latheThreadErrors,
   },
   {
     machine: 'lathe',

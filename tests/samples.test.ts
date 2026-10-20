@@ -195,3 +195,29 @@ describe('선반 G71 / G70 예제', () => {
     expect(codes.filter((c) => c.startsWith('E-CHK') || c.startsWith('E-SYN'))).toEqual([]);
   });
 });
+
+describe('선반 나사 축 예제 (G71·G70 → G75 → G76)', () => {
+  it.each([['L06-thread-two-block'], ['L07-thread-one-block']])('%s: 진단·충돌 없음, 홈 바닥 Ø26, 나사 골 Ø27.96, Ø40 어깨', (id) => {
+    const r = analyzeLathe(id);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.sim.collisions).toEqual([]);
+    // 홈 (Z−25 ~ Z−20) 바닥 Ø26
+    expect(radiusAt(r, -22.5)).toBeCloseTo(13, 2);
+    // 나사부: 한 피치 안에서 골 Ø27.96 ~ 산 Ø29.8
+    let min = Infinity;
+    let max = -Infinity;
+    const p = r.profile;
+    for (let z = -12; z < -10.5; z += p.cell) {
+      min = Math.min(min, radiusAt(r, z));
+      max = Math.max(max, radiusAt(r, z));
+    }
+    expect(min).toBeCloseTo(13.98, 1);
+    expect(max).toBeCloseTo(14.9, 1);
+    expect(radiusAt(r, -32)).toBeCloseTo(20, 1);
+  });
+
+  it('L14-thread-errors: G96 상태 나사, 나사산 높이 이상, 첫 절입량 Q 없음', () => {
+    const codes = analyzeLathe('L14-thread-errors').diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['W-CHK-613', 'W-CHK-614', 'E-CHK-612']));
+  });
+});

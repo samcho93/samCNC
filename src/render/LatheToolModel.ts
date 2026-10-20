@@ -22,7 +22,16 @@ export class LatheToolModel {
     if (tool === this.current) return;
     this.current = tool;
     this.clear();
-    if (tool) this.object.add(...(tool.kind === 'drill' ? drill(tool) : turning(tool)));
+    if (!tool) return;
+    const parts =
+      tool.kind === 'drill'
+        ? drill(tool)
+        : tool.kind === 'grooving'
+          ? grooving(tool)
+          : tool.kind === 'threading'
+            ? threading(tool)
+            : turning(tool);
+    this.object.add(...parts);
   }
 
   /** 실제 가상 인선점 위치 (선반 좌표) */
@@ -100,4 +109,39 @@ function drill(t: LatheToolDef): THREE.Mesh[] {
   body.rotation.x = Math.PI / 2;
   body.position.z = coneLen + bodyLen / 2;
   return [cone, body];
+}
+
+/** 홈 바이트: 기준점(왼쪽 모서리)에서 +Z 로 폭 w, +X 로 뻗는 얇은 날 + 홀더 */
+function grooving(t: LatheToolDef): THREE.Mesh[] {
+  const w = t.width ?? 3;
+  const bladeLen = 14;
+  const blade = new THREE.Mesh(
+    new THREE.BoxGeometry(bladeLen, HOLDER_SECTION_MM / 3, w),
+    new THREE.MeshLambertMaterial({ color: THEME.toolFlute }),
+  );
+  blade.position.set(bladeLen / 2, 0, w / 2);
+  const holder = new THREE.Mesh(
+    new THREE.BoxGeometry(HOLDER_LENGTH_MM, HOLDER_SECTION_MM, HOLDER_SECTION_MM),
+    new THREE.MeshLambertMaterial({ color: THEME.holder }),
+  );
+  holder.position.set(bladeLen + HOLDER_LENGTH_MM / 2, 0, w / 2);
+  return [blade, holder];
+}
+
+/** 나사 바이트: 날 끝(기준점)이 −X 를 향한 V 형 날 + 홀더 */
+function threading(t: LatheToolDef): THREE.Mesh[] {
+  const half = ((t.threadAngleDeg ?? 60) / 2) * DEG_TO_RAD;
+  const h = 5;
+  const wHalf = h * Math.tan(half);
+  const verts = new Float32Array([0, 0, 0, h, 0, -wHalf, h, 0, wHalf]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  g.computeVertexNormals();
+  const insert = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: THEME.toolFlute, side: THREE.DoubleSide }));
+  const holder = new THREE.Mesh(
+    new THREE.BoxGeometry(HOLDER_LENGTH_MM, HOLDER_SECTION_MM, HOLDER_SECTION_MM),
+    new THREE.MeshLambertMaterial({ color: THEME.holder }),
+  );
+  holder.position.set(h + HOLDER_LENGTH_MM / 2, 0, 0);
+  return [insert, holder];
 }

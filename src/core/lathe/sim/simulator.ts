@@ -109,7 +109,7 @@ export class LatheSimulator {
     }
     const partial = f < 1;
     const path = partial ? polylineUpTo(pts, f) : pts;
-    const r = cutLathePolyline(this.map, path, cutToolOf(def), this.chuck);
+    const r = cutLathePolyline(this.map, path, cutToolOf(def), this.chuck, m.thread?.lead);
     const scale = partial ? f : 1;
     if (r.chuckHit) this.record('chuck', i, m, r.chuckHit, scale);
     if (r.removed > 0) {
@@ -163,9 +163,20 @@ function cutToolOf(def: LatheToolDef): LatheCutTool {
     if (def.pointAngleDeg !== undefined) t.pointAngleDeg = def.pointAngleDeg;
     return t;
   }
+  if (def.kind === 'threading') {
+    const half = ((def.threadAngleDeg ?? DEFAULT_THREAD_ANGLE_DEG) / 2) * (Math.PI / 180);
+    return { kind: 'thread', halfAngleRad: half, halfWidth: THREAD_INSERT_HALF_WIDTH_MM };
+  }
   const tv = tipVector(def.tip, def.noseRadius);
   // 몸통은 인선 중심에서 가상 인선점 반대쪽으로 뻗는다 (가상 인선 3: +Z, 4: −Z)
   const [, kz] = TIP_VECTORS[def.tip] ?? [0, 0];
   const bodyZ = kz > 0 ? 1 : kz < 0 ? -1 : 0;
-  return { kind: 'turning', noseRadius: def.noseRadius, tipToCenter: { r: tv.x, z: tv.z }, bodyZ };
+  const t: LatheCutTool = { kind: 'turning', noseRadius: def.noseRadius, tipToCenter: { r: tv.x, z: tv.z }, bodyZ };
+  // 홈 바이트: 바닥 날이 폭만큼 (인선 중심부터 폭 − R)
+  if (def.kind === 'grooving') t.bodyLength = Math.max(0, (def.width ?? 0) - def.noseRadius);
+  return t;
 }
+
+const DEFAULT_THREAD_ANGLE_DEG = 60;
+/** 나사 인서트의 절반 폭 [mm] (V 날이 닿을 수 있는 범위) */
+const THREAD_INSERT_HALF_WIDTH_MM = 3;

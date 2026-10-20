@@ -26,8 +26,12 @@ export type LatheCutTool =
       tipToCenter: { r: number; z: number };
       /** 인서트 몸통 방향 (Z): +1 (가상 인선 3 등), −1 (4 등), 0 (몸통 날 없음) */
       bodyZ: -1 | 0 | 1;
+      /** 몸통 바닥 날 길이 (인선 중심부터). 없으면 INSERT_BODY_LENGTH_MM. 홈 바이트는 폭 − R */
+      bodyLength?: number;
     }
-  | { kind: 'drill'; radius: number; pointAngleDeg?: number };
+  | { kind: 'drill'; radius: number; pointAngleDeg?: number }
+  /** 나사 바이트: 날 끝(가상 인선점)에서 양쪽으로 날 각도의 절반만큼 벌어진 V 형 */
+  | { kind: 'thread'; halfAngleRad: number; halfWidth: number };
 
 export interface LatheCutResult {
   removed: number;
@@ -46,8 +50,18 @@ export interface ChuckZone {
 
 const CHUCK_EPSILON_MM = 1e-3;
 
-/** 꺾은선 (소재 좌표의 공구 끝: x = 반경, z) 을 따라 깎는다 */
-export function cutLathePolyline(p: HeightMap, pts: readonly Vec3[], tool: LatheCutTool, chuck?: ChuckZone): LatheCutResult {
+/**
+ * 꺾은선 (소재 좌표의 공구 끝: x = 반경, z) 을 따라 깎는다.
+ * lead 를 주면 나사 절삭: 시작 Z 에서 리드 간격의 Z 위치에서만 공구를 찍는다.
+ * (회전체 프로파일로는 나선을 나타낼 수 없어, 한 단면에서 본 나사산 모양 = 톱니 프로파일로 근사한다)
+ */
+export function cutLathePolyline(
+  p: HeightMap,
+  pts: readonly Vec3[],
+  tool: LatheCutTool,
+  chuck?: ChuckZone,
+  lead?: number,
+): LatheCutResult {
   const result: LatheCutResult = { removed: 0, dirty: undefined };
   const first = pts[0];
   if (!first) return result;
@@ -65,12 +79,21 @@ export function cutLathePolyline(p: HeightMap, pts: readonly Vec3[], tool: Lathe
     if (chuck && !result.chuckHit && touchesChuck(r, z, tool, chuck, p.cell)) {
       result.chuckHit = { fraction: total > 0 ? travelled / total : 0, point: { x: r, y: 0, z } };
     }
-    const c = tool.kind === 'turning' ? stampTurning(p, r, z, tool) : stampDrill(p, r, z, tool);
+    const c =
+      tool.kind === 'turning'
+        ? stampTurning(p, r, z, tool)
+        : tool.kind === 'drill'
+          ? stampDrill(p, r, z, tool)
+          : stampThread(p, r, z, tool);
     if (c.removed <= 0) return;
     result.removed += c.removed;
     result.dirty = union(result.dirty, c.i0, c.i1);
     result.firstRemoval ??= { fraction: total > 0 ? travelled / total : 0, point: { x: r, y: 0, z } };
   };
+  if (lead !== undefined && lead > CUT_EPSILON_MM) {
+    visitAtLead(pts, lengths, lead, visit);
+    return result;
+  }
   visit(first.x, first.z, 0);
   let travelled = 0;
   for (let k = 0; k + 1 < pts.length; k++) {
@@ -88,6 +111,40 @@ export function cutLathePolyline(p: HeightMap, pts: readonly Vec3[], tool: Lathe
   return result;
 }
 
+/** 시작 Z 에서 리드 간격인 Z 위치들에서만 visit (구간 경계 중복 없이) */
+function visitAtLead(
+  pts: readonly Vec3[],
+  lengths: readonly number[],
+  lead: number,
+  visit: (r: number, z: number, travelled: number) => void,
+): void {
+  const first = pts[0];
+  const last = pts.at(-1);
+  if (!first || !last) return;
+  const dir = last.z < first.z ? -1 : 1;
+  let travelled = 0;
+  let k = 0;
+  for (let s = 0; s + 1 < pts.length; s++) {
+    const a = pts[s];
+    const b = pts[s + 1];
+    const len = lengths[s] ?? 0;
+    if (!a || !b) continue;
+    const span = (b.z - a.z) * dir;
+    // 이 구간 안의 z_k = first.z + dir·k·lead (구간 끝점은 다음 구간에서)
+    for (; k < 100000; k++) {
+      const z = first.z + dir * k * lead;
+      const along = (z - a.z) * dir;
+      if (along > span + (s + 2 === pts.length ? CUT_EPSILON_MM : -CUT_EPSILON_MM)) break;
+      if (along < -CUT_EPSILON_MM) continue;
+      const t = Math.abs(span) > CUT_EPSILON_MM ? along / span : 0;
+      visit(a.x + (b.x - a.x) * t, z, travelled + len * t);
+    }
+    travelled += len;
+  }
+  // 끝점(나사 끝 불완전부): 실제로는 나선 홈 안에 있으므로, 빠져나올 때 새로 깎이지 않게 그 자리도 깎아 둔다
+  visit(last.x, last.z, travelled);
+}
+
 /** 공구의 가장 왼쪽(−Z)·가장 아래(−r) 부분이 척 영역에 들어갔는지 */
 function touchesChuck(r: number, z: number, tool: LatheCutTool, chuck: ChuckZone, cell: number): boolean {
   let zLow: number;
@@ -96,6 +153,9 @@ function touchesChuck(r: number, z: number, tool: LatheCutTool, chuck: ChuckZone
     const R = Math.max(tool.noseRadius, cell * LATHE_SAMPLE_STEP_RATIO);
     zLow = z + tool.tipToCenter.z - R;
     rLow = r + tool.tipToCenter.r - R;
+  } else if (tool.kind === 'thread') {
+    zLow = z - tool.halfWidth;
+    rLow = r;
   } else {
     zLow = z;
     rLow = Math.max(0, Math.abs(r) - tool.radius);
@@ -117,8 +177,9 @@ function stampTurning(p: HeightMap, tipR: number, tipZ: number, tool: Extract<La
   const cr = tipR + tool.tipToCenter.r;
   const cz = tipZ + tool.tipToCenter.z;
   if (cr - R >= p.top) return NONE; // 소재 위
-  const zLo = cz - R - (tool.bodyZ < 0 ? INSERT_BODY_LENGTH_MM : 0);
-  const zHi = cz + R + (tool.bodyZ > 0 ? INSERT_BODY_LENGTH_MM : 0);
+  const body = tool.bodyLength ?? INSERT_BODY_LENGTH_MM;
+  const zLo = cz - R - (tool.bodyZ < 0 ? body : 0);
+  const zHi = cz + R + (tool.bodyZ > 0 ? body : 0);
   const i0 = Math.max(0, Math.floor((zLo - p.originX) / p.cell));
   const i1 = Math.min(p.nx - 1, Math.floor((zHi - p.originX) / p.cell));
   if (i0 > i1) return NONE;
@@ -131,12 +192,39 @@ function stampTurning(p: HeightMap, tipR: number, tipZ: number, tool: Extract<La
     let lower: number;
     if (dz * tool.bodyZ > 0) {
       // 몸통 쪽: 인선 원 바닥 높이의 평평한 날
-      if (Math.abs(dz) > INSERT_BODY_LENGTH_MM) continue;
+      if (Math.abs(dz) > body) continue;
       lower = cr - R;
     } else {
       if (Math.abs(dz) > R) continue;
       lower = cr - Math.sqrt(R * R - dz * dz);
     }
+    const outer = h[OUTER_ROW * p.nx + i] ?? 0;
+    const inner = h[INNER_ROW * p.nx + i] ?? 0;
+    const next = Math.max(lower, inner);
+    if (next < outer - CUT_EPSILON_MM) {
+      h[OUTER_ROW * p.nx + i] = next;
+      removed += Math.PI * (outer * outer - next * next) * p.cell;
+      if (d0 < 0) d0 = i;
+      d1 = i;
+    }
+  }
+  return { removed, i0: d0, i1: d1 };
+}
+
+/** 나사 바이트: 날 끝에서 |dz|·cot(반각) 만큼 올라가는 V 형 바닥 */
+function stampThread(p: HeightMap, tipR: number, tipZ: number, tool: Extract<LatheCutTool, { kind: 'thread' }>): Stamp {
+  if (tipR >= p.top) return NONE;
+  const slope = 1 / Math.tan(tool.halfAngleRad);
+  const i0 = Math.max(0, Math.floor((tipZ - tool.halfWidth - p.originX) / p.cell));
+  const i1 = Math.min(p.nx - 1, Math.floor((tipZ + tool.halfWidth - p.originX) / p.cell));
+  const h = p.heights;
+  let removed = 0;
+  let d0 = -1;
+  let d1 = -1;
+  for (let i = i0; i <= i1; i++) {
+    const dz = Math.abs(zOfCell(p, i) - tipZ);
+    if (dz > tool.halfWidth) continue;
+    const lower = tipR + dz * slope;
     const outer = h[OUTER_ROW * p.nx + i] ?? 0;
     const inner = h[INNER_ROW * p.nx + i] ?? 0;
     const next = Math.max(lower, inner);
