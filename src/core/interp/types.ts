@@ -62,6 +62,11 @@ export interface MotionContext {
   lengthOffsetNumber: number;
   /** 적용 중인 공구 길이 보정값 [mm] (G49 면 0). 기계 Z - 이 값 = 컨트롤러가 보는 공구 끝 Z */
   lengthOffset: number;
+  /**
+   * (선반) 적용 중인 공구 보정 벡터 (x 반경). 기계 좌표 − 이 값 = 컨트롤러가 보는 공구 끝.
+   * 있으면 lengthOffset 대신 쓴다.
+   */
+  tipOffset?: Vec3;
   spindleRpm: number;
   spindleDir: SpindleDir;
   coolant: boolean;

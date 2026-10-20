@@ -37,11 +37,54 @@ export const CheckCode = {
   SubprogramNumberMissing: 'E-CHK-505',
   ProgramEndMissing: 'W-CHK-506',
   SpindleStoppedCutting: 'W-CHK-507',
+
+  // 6xx: 선반
+  LathePlannedCode: 'E-CHK-601',
+  LatheUnsupportedAddress: 'E-CHK-602',
+  LatheAbsIncSameAxis: 'E-CHK-603',
+  LatheCssWithoutLimit: 'W-CHK-604',
+  LatheNoToolSelected: 'W-CHK-605',
+  LatheToolWithoutOffset: 'W-CHK-606',
+  LatheWrongPlane: 'E-CHK-607',
 } as const;
 
 export type CheckCodeValue = (typeof CheckCode)[keyof typeof CheckCode];
 
 const CHECK_MESSAGES: Record<CheckCodeValue, MessageDef> = {
+  [CheckCode.LathePlannedCode]: {
+    severity: 'error',
+    message: '{code}는 선반 문법이지만 이 시뮬레이터에서는 아직 실행하지 않습니다 (다음 단계에서 지원 예정).',
+    hint: '지금은 G00·G01·G02·G03 으로 형상을 직접 프로그래밍하세요.',
+  },
+  [CheckCode.LatheUnsupportedAddress]: {
+    severity: 'error',
+    message: "주소 '{letter}'는 2축 선반 모드에서 쓰지 않습니다.",
+    hint: '선반은 X(직경)·Z 와 증분 U(직경)·W 를 씁니다.',
+  },
+  [CheckCode.LatheAbsIncSameAxis]: {
+    severity: 'error',
+    message: '한 블록에 {abs}(절대)와 {inc}(증분)를 함께 쓸 수 없습니다.',
+    hint: '같은 축은 절대 {abs} 또는 증분 {inc} 중 하나만 쓰세요.',
+  },
+  [CheckCode.LatheCssWithoutLimit]: {
+    severity: 'warning',
+    message: 'G96(주속 일정 제어) 전에 G50 S 로 최고 회전수를 제한하지 않았습니다.',
+    hint: '공구가 중심(X0)에 가까워지면 회전수가 급격히 올라갑니다. 예: G50 S2000 을 먼저 쓰세요.',
+  },
+  [CheckCode.LatheNoToolSelected]: {
+    severity: 'warning',
+    message: '공구(T)를 선택하지 않고 절삭 이송({code})을 합니다.',
+    hint: '절삭 전에 T0101 처럼 공구 번호와 보정 번호를 지령하세요.',
+  },
+  [CheckCode.LatheToolWithoutOffset]: {
+    severity: 'warning',
+    message: 'T{raw}: 보정 번호 없이 공구를 선택했습니다. 공구 보정이 적용되지 않습니다.',
+    hint: '공구 2자리 + 보정 2자리로 쓰세요. 예: T0101',
+  },
+  [CheckCode.LatheWrongPlane]: {
+    severity: 'error',
+    message: '선반(2축)은 G18(ZX) 평면만 씁니다. {code}는 쓸 수 없습니다.',
+  },
   [CheckCode.UnsupportedGCode]: {
     severity: 'error',
     message: '{code}는 이 시뮬레이터에서 지원하지 않는 G 코드입니다.',

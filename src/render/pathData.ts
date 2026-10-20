@@ -33,7 +33,7 @@ export interface PathData {
 
 /** 이동 하나를 공구 끝 좌표(프로그램 경로)의 꺾은선으로 */
 export function motionPolyline(m: Motion): Vec3[] {
-  return tessellateMotion(m, m.ctx.lengthOffset);
+  return tessellateMotion(m, m.ctx.tipOffset ?? m.ctx.lengthOffset);
 }
 
 export function buildPathData(motions: readonly Motion[]): PathData {

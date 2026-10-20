@@ -15,12 +15,7 @@ import { arcMove, hasAxisWord, linearMove, resolveTarget } from './motion';
 import { syncProgrammedFromMachine, type InterpState } from './state';
 import { WORK_OFFSET_NAMES, type MachineSetup } from './types';
 
-/** 블록 실행 후 프로그램 흐름 */
-export type Flow =
-  | { kind: 'next' }
-  | { kind: 'end' }
-  | { kind: 'call'; program: number; repeats: number }
-  | { kind: 'return'; sequence?: number };
+import type { Flow } from './flow';
 
 const DEG_TO_RAD = Math.PI / 180;
 const MS_PER_SECOND = 1000;

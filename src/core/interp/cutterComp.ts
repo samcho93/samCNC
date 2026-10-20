@@ -10,7 +10,14 @@
 
 import { LENGTH_EPSILON } from '../constants';
 import { InterpCode } from '../messages';
-import type { Emitter } from './emitter';
+import type { InterpCodeValue, MessageParams } from '../messages';
+import type { SourceRef } from './types';
+
+/** 진단을 남길 곳 (머시닝센터 Emitter, 선반 Emitter 모두) */
+export interface CompReporter {
+  source: SourceRef;
+  report(code: InterpCodeValue, params?: MessageParams): void;
+}
 import { vec } from './geom';
 import type { LinearMove, Motion, RapidMove, TimelineItem } from './types';
 import { isMotion } from './types';
@@ -109,7 +116,7 @@ function nearest(points: P[], to: P): P | undefined {
 }
 
 /** 타임라인의 보정 구간을 보정 경로로 바꾼 새 타임라인을 돌려준다. */
-export function applyCutterComp(timeline: TimelineItem[], em: Emitter): TimelineItem[] {
+export function applyCutterComp(timeline: TimelineItem[], em: CompReporter): TimelineItem[] {
   const motions = timeline.filter(isMotion);
   if (!motions.some((m) => m.comp)) return timeline;
 

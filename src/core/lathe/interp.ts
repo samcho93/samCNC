@@ -1,0 +1,441 @@
+/**
+ * 선반 인터프리터: 파서 결과 → 타임라인 (머시닝센터와 같은 Motion 형식, x = 반경).
+ *
+ * - X/U 는 직경값, I 는 반경 증분, K 는 Z 증분. 절대/증분은 주소(X·Z / U·W)로 구분한다 (G90/G91 없음).
+ * - 이송: G99 회전당 [mm/rev] (전원 투입 기본), G98 분당 [mm/min]. 회전당 이송의 시간은 그 이동 중간 지름의 회전수로 계산한다.
+ * - 주축: G97 S = rpm, G96 S = 주속 [m/min] → rpm = 1000·V / (π·D), G50 S 또는 기계 최고 회전수로 제한.
+ * - 공구: T0101 → 공구 1, 보정 1 (형상 + 마모). 보정은 다음 이동부터 반영된다.
+ */
+
+import { estimateTimes, runProgramFlow, type Flow } from '../interp/flow';
+import { arcCenterFromRadius, copy, fromPlane, toPlane, vec } from '../interp/geom';
+import type { ArcMove, CompInfo, LinearMove, MotionContext, ProgramEvent, RapidMove, SourceRef, TimelineItem } from '../interp/types';
+import { WORK_OFFSET_NAMES, type WorkOffsetName } from '../interp/types';
+import type { Units } from '../gcode/units';
+import { feedToMmPerMin, lengthToMm } from '../gcode/units';
+import { viewBlock, type BlockView } from '../gcode/view';
+import type { ParseResult } from '../gcode/ast';
+import { interpMessage, InterpCode, type InterpCodeValue, type MessageParams } from '../messages';
+import type { Diagnostic, Vec3 } from '../types';
+import { latheGroup, LatheGroup, splitT } from './codes';
+import { applyNoseComp } from './nose';
+
+export { TIP_VECTORS, tipVector } from './nose';
+import { defaultLatheSetup, type LatheSetup } from './types';
+
+export interface LatheState {
+  units: Units;
+  motion: number;
+  /** G99 회전당 / G98 분당 */
+  feedPerRev: boolean;
+  /** 지령한 F (회전당이면 mm/rev, 분당이면 mm/min) */
+  feed: number;
+  /** G96 주속 일정 제어 중인지, 그때의 주속 [m/min] */
+  css: boolean;
+  surfaceSpeed: number;
+  /** G97 회전수 [rpm] */
+  rpm: number;
+  /** G50 S 최고 회전수 (없으면 기계 최고) */
+  maxRpm: number;
+  spindleDir: 'cw' | 'ccw' | 'off';
+  coolant: boolean;
+  workOffset: WorkOffsetName;
+  /** G50 X Z 좌표계 설정 이동량 (x 반경) */
+  shift: Vec3;
+  tool: number;
+  offsetNo: number;
+  /** 적용 중인 공구 보정 벡터 (x 반경, 형상 + 마모) */
+  toolOffset: Vec3;
+  nose: { side: 'left' | 'right' | undefined; pending: 'start' | 'cancel' | undefined };
+  /** 프로그램 좌표 (공구 끝, x 반경) */
+  programmed: Vec3;
+  /** 기계 좌표 (터렛 기준점, x 반경) */
+  machine: Vec3;
+}
+
+export interface LatheInterpResult {
+  timeline: TimelineItem[];
+  diagnostics: Diagnostic[];
+  totalTimeSec: number;
+  completed: boolean;
+  finalState: LatheState;
+}
+
+const PI = Math.PI;
+const MM_PER_M = 1000;
+/** 회전수 계산에서 지름이 이보다 작으면 최고 회전수로 본다 [mm] */
+const MIN_CSS_DIAMETER_MM = 0.01;
+export function initialLatheState(setup: LatheSetup): LatheState {
+  const s: LatheState = {
+    units: 'mm',
+    motion: 0,
+    feedPerRev: true,
+    feed: 0,
+    css: false,
+    surfaceSpeed: 0,
+    rpm: 0,
+    maxRpm: setup.maxSpindleRpm,
+    spindleDir: 'off',
+    coolant: false,
+    workOffset: 'G54',
+    shift: vec(0, 0, 0),
+    tool: 0,
+    offsetNo: 0,
+    toolOffset: vec(0, 0, 0),
+    nose: { side: undefined, pending: undefined },
+    programmed: vec(0, 0, 0),
+    machine: copy(setup.startMachinePosition),
+  };
+  s.programmed = toProgramL(s, setup, s.machine);
+  return s;
+}
+
+export function cloneLatheState(s: LatheState): LatheState {
+  return {
+    ...s,
+    shift: copy(s.shift),
+    toolOffset: copy(s.toolOffset),
+    nose: { ...s.nose },
+    programmed: copy(s.programmed),
+    machine: copy(s.machine),
+  };
+}
+
+/** 작업 좌표계(x 직경값 저장) + G50 이동량 + 공구 보정 */
+function offsetOf(s: LatheState, setup: LatheSetup): Vec3 {
+  const w = setup.workOffsets[s.workOffset];
+  return vec(w.x / 2 + s.shift.x + s.toolOffset.x, 0, w.z + s.shift.z + s.toolOffset.z);
+}
+
+export function toMachineL(s: LatheState, setup: LatheSetup, p: Vec3): Vec3 {
+  const o = offsetOf(s, setup);
+  return vec(p.x + o.x, 0, p.z + o.z);
+}
+
+export function toProgramL(s: LatheState, setup: LatheSetup, m: Vec3): Vec3 {
+  const o = offsetOf(s, setup);
+  return vec(m.x - o.x, 0, m.z - o.z);
+}
+
+/** 이 이동 중의 회전수 [rpm] (G96 이면 지름 d 에서) */
+export function spindleRpmAt(s: LatheState, diameter: number): number {
+  if (s.spindleDir === 'off') return 0;
+  if (!s.css) return Math.min(s.rpm, s.maxRpm);
+  const d = Math.max(Math.abs(diameter), MIN_CSS_DIAMETER_MM);
+  return Math.min((MM_PER_M * s.surfaceSpeed) / (PI * d), s.maxRpm);
+}
+
+class LatheEmitter {
+  readonly timeline: TimelineItem[] = [];
+  readonly diagnostics: Diagnostic[] = [];
+  source: SourceRef = { blockIndex: -1, line: 0 };
+
+  constructor(
+    private readonly setup: LatheSetup,
+    private readonly s: LatheState,
+  ) {}
+
+  report(code: InterpCodeValue, params: MessageParams = {}): void {
+    const d: Diagnostic = { code, line: this.source.line, ...interpMessage(code, params) };
+    if (this.source.blockNumber !== undefined) d.blockNumber = this.source.blockNumber;
+    this.diagnostics.push(d);
+  }
+
+  private ctx(rpm: number): MotionContext {
+    const s = this.s;
+    return {
+      tool: s.tool,
+      lengthOffsetNumber: s.offsetNo,
+      lengthOffset: 0,
+      tipOffset: copy(s.toolOffset),
+      spindleRpm: rpm,
+      spindleDir: s.spindleDir,
+      coolant: s.coolant,
+    };
+  }
+
+  /** 분당 이송 [mm/min] (회전당이면 중간 지름의 회전수로) */
+  private feedFor(target: Vec3): { feed: number; rpm: number } {
+    const s = this.s;
+    const midDia = s.programmed.x + target.x; // 반경 합 = 중간 지름
+    const rpm = spindleRpmAt(s, midDia);
+    if (!s.feedPerRev) return { feed: s.feed, rpm };
+    return { feed: s.feed * rpm, rpm };
+  }
+
+  line(kind: 'rapid' | 'linear', target: Vec3, comp?: CompInfo): void {
+    const s = this.s;
+    const end = toMachineL(s, this.setup, target);
+    const f = this.feedFor(target);
+    const item: RapidMove | LinearMove = {
+      kind,
+      source: this.source,
+      start: copy(s.machine),
+      end,
+      programEnd: copy(target),
+      feed: kind === 'rapid' ? this.setup.rapidRateMmPerMin : f.feed,
+      ctx: this.ctx(f.rpm),
+      timeSec: 0,
+    };
+    if (comp) item.comp = comp;
+    this.timeline.push(item);
+    s.machine = end;
+    s.programmed = copy(target);
+  }
+
+  arc(target: Vec3, center: Vec3, clockwise: boolean, comp?: CompInfo): void {
+    const s = this.s;
+    const end = toMachineL(s, this.setup, target);
+    const f = this.feedFor(target);
+    const item: ArcMove = {
+      kind: 'arc',
+      source: this.source,
+      start: copy(s.machine),
+      end,
+      programEnd: copy(target),
+      feed: f.feed,
+      ctx: this.ctx(f.rpm),
+      timeSec: 0,
+      plane: 'ZX',
+      center: toMachineL(s, this.setup, center),
+      clockwise,
+    };
+    if (comp) item.comp = comp;
+    this.timeline.push(item);
+    s.machine = end;
+    s.programmed = copy(target);
+  }
+
+  event(body: ProgramEvent extends infer E ? (E extends ProgramEvent ? Omit<E, 'source' | 'timeSec'> : never) : never): void {
+    const timeSec = body.kind === 'dwell' ? body.seconds : 0;
+    this.timeline.push({ ...body, source: this.source, timeSec } as ProgramEvent);
+  }
+}
+
+export function interpretLathe(
+  parse: ParseResult,
+  setup: LatheSetup = defaultLatheSetup(),
+  initial?: LatheState,
+): LatheInterpResult {
+  const s = initial ? cloneLatheState(initial) : initialLatheState(setup);
+  const em = new LatheEmitter(setup, s);
+  const completed = runProgramFlow(parse.blocks, setup.blockDelete, {
+    setSource: (src) => (em.source = src),
+    report: (code, params) => em.report(code, params),
+    execute: (block) => executeLatheBlock(s, setup, em, viewBlock(block)),
+  });
+  const timeline = applyNoseComp(em.timeline, em, setup);
+  const totalTimeSec = estimateTimes(timeline);
+  return { timeline, diagnostics: em.diagnostics, totalTimeSec, completed, finalState: s };
+}
+
+// ───────────── 블록 실행 ─────────────
+
+const PROGRAM_NUMBER_DIVISOR = 10000;
+const MS_PER_SECOND = 1000;
+
+function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView): Flow {
+  const m = (c: number): boolean => v.hasM(c);
+  if (v.hasG(20)) s.units = 'inch';
+  if (v.hasG(21)) s.units = 'mm';
+
+  for (const w of v.gWords) {
+    const g = w.value;
+    switch (latheGroup(g)) {
+      case LatheGroup.Motion:
+        s.motion = g;
+        break;
+      case LatheGroup.FeedMode:
+        s.feedPerRev = g === 99;
+        break;
+      case LatheGroup.SurfaceSpeed:
+        s.css = g === 96;
+        break;
+      case LatheGroup.WorkCoord: {
+        const name = WORK_OFFSET_NAMES[g - 54];
+        if (name && name !== s.workOffset) {
+          s.workOffset = name;
+          s.programmed = toProgramL(s, setup, s.machine);
+        }
+        break;
+      }
+      case LatheGroup.NoseComp:
+        if (g === 40) {
+          if (s.nose.side !== undefined) s.nose.pending = 'cancel';
+        } else {
+          const active = s.nose.side !== undefined && s.nose.pending !== 'start';
+          s.nose.side = g === 41 ? 'left' : 'right';
+          if (!active) s.nose.pending = 'start';
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  const f = v.get('F');
+  if (f) s.feed = s.feedPerRev ? f.value : feedToMmPerMin(f, s.units);
+  const sw = v.get('S');
+  if (sw) {
+    if (v.hasG(50)) s.maxRpm = Math.min(sw.value, setup.maxSpindleRpm);
+    else if (s.css) s.surfaceSpeed = sw.value;
+    else s.rpm = sw.value;
+  }
+  const t = v.get('T');
+  if (t) {
+    const { tool, offset } = splitT(t);
+    s.tool = tool;
+    s.offsetNo = offset;
+    s.toolOffset = toolOffsetVec(setup, offset, em);
+    em.event({ kind: 'toolChange', tool });
+  }
+
+  if (m(3) || m(4)) {
+    s.spindleDir = m(3) ? 'cw' : 'ccw';
+    em.event({ kind: 'spindle', dir: s.spindleDir, rpm: spindleRpmAt(s, 2 * s.programmed.x) });
+  }
+  if (m(8)) {
+    s.coolant = true;
+    em.event({ kind: 'coolant', on: true });
+  }
+
+  executeMotion(s, setup, em, v);
+
+  if (m(5)) {
+    s.spindleDir = 'off';
+    em.event({ kind: 'spindle', dir: 'off', rpm: 0 });
+  }
+  if (m(9)) {
+    s.coolant = false;
+    em.event({ kind: 'coolant', on: false });
+  }
+  if (m(0)) em.event({ kind: 'stop', optional: false });
+  if (m(1)) em.event({ kind: 'stop', optional: true });
+  if (m(2) || m(30)) {
+    em.event({ kind: 'end' });
+    return { kind: 'end' };
+  }
+  if (m(98)) {
+    const p = v.get('P');
+    if (!p) return { kind: 'next' };
+    const l = v.get('L');
+    const packed = Math.floor(p.value / PROGRAM_NUMBER_DIVISOR);
+    return { kind: 'call', program: p.value % PROGRAM_NUMBER_DIVISOR, repeats: l ? l.value : packed > 0 ? packed : 1 };
+  }
+  if (m(99)) {
+    const p = v.get('P');
+    return p ? { kind: 'return', sequence: p.value } : { kind: 'return' };
+  }
+  return { kind: 'next' };
+}
+
+/** 보정 번호의 형상 + 마모 (x 직경값 → 반경) */
+function toolOffsetVec(setup: LatheSetup, n: number, em: LatheEmitter): Vec3 {
+  if (n === 0) return vec(0, 0, 0);
+  const o = setup.toolOffsets[n];
+  if (!o) {
+    em.report(InterpCode.OffsetNumberUndefined, { letter: 'T', number: `${n} (보정)` });
+    return vec(0, 0, 0);
+  }
+  return vec((o.x + o.wearX) / 2, 0, o.z + o.wearZ);
+}
+
+/** 블록의 X/U/Z/W 로 목표점 (x 반경) */
+function targetOf(s: LatheState, v: BlockView): Vec3 {
+  const t = copy(s.programmed);
+  const x = v.get('X');
+  const u = v.get('U');
+  const z = v.get('Z');
+  const w = v.get('W');
+  if (x) t.x = lengthToMm(x, s.units) / 2;
+  else if (u) t.x += lengthToMm(u, s.units) / 2;
+  if (z) t.z = lengthToMm(z, s.units);
+  else if (w) t.z += lengthToMm(w, s.units);
+  return t;
+}
+
+const hasAxis = (v: BlockView): boolean => ['X', 'U', 'Z', 'W'].some((l) => v.get(l) !== undefined);
+
+function executeMotion(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView): void {
+  if (v.hasG(4)) {
+    const p = v.get('P');
+    const u = v.get('U') ?? v.get('X');
+    const seconds = p ? p.value / MS_PER_SECOND : u ? (u.hasDecimalPoint ? u.value : u.value / MS_PER_SECOND) : 0;
+    em.event({ kind: 'dwell', seconds });
+    return;
+  }
+  if (v.hasG(50)) {
+    // G50 X Z: 지금 위치가 지정 좌표가 되도록 좌표계를 옮긴다 (G50 S 는 위에서 처리)
+    const w = setup.workOffsets[s.workOffset];
+    const x = v.get('X');
+    const z = v.get('Z');
+    if (x) {
+      const r = lengthToMm(x, s.units) / 2;
+      s.shift.x = s.machine.x - r - w.x / 2 - s.toolOffset.x;
+      s.programmed.x = r;
+    }
+    if (z) {
+      const zz = lengthToMm(z, s.units);
+      s.shift.z = s.machine.z - zz - w.z - s.toolOffset.z;
+      s.programmed.z = zz;
+    }
+    return;
+  }
+  if (v.hasG(28)) {
+    if (!hasAxis(v)) return;
+    em.line('rapid', targetOf(s, v));
+    const home = copy(s.machine);
+    if (v.get('U') || v.get('X')) home.x = 0;
+    if (v.get('W') || v.get('Z')) home.z = 0;
+    em.line('rapid', toProgramL(s, setup, home));
+    return;
+  }
+
+  const arcWords = ['I', 'K', 'R'].some((l) => v.get(l) !== undefined);
+  if (s.motion === 2 || s.motion === 3) {
+    if (hasAxis(v) || arcWords) arcMove(s, em, v);
+  } else if (hasAxis(v)) {
+    const target = targetOf(s, v);
+    em.line(s.motion === 0 ? 'rapid' : 'linear', target, compFor(s, em, target, false));
+  }
+}
+
+function arcMove(s: LatheState, em: LatheEmitter, v: BlockView): void {
+  const target = targetOf(s, v);
+  const cw = s.motion === 2;
+  const rWord = v.get('R');
+  const start = s.programmed;
+  let center: Vec3;
+  if (rWord) {
+    const sp = toPlane(start, 'ZX');
+    const ep = toPlane(target, 'ZX');
+    if (Math.hypot(ep.a - sp.a, ep.b - sp.b) < 1e-9) return;
+    center = fromPlane(arcCenterFromRadius(sp, ep, lengthToMm(rWord, s.units), cw), 'ZX', start);
+  } else {
+    const i = v.get('I');
+    const k = v.get('K');
+    center = vec(start.x + (i ? lengthToMm(i, s.units) : 0), 0, start.z + (k ? lengthToMm(k, s.units) : 0));
+  }
+  em.arc(target, center, cw, compFor(s, em, target, true));
+}
+
+/**
+ * 인선 R 보정 정보 (머시닝센터 반경 보정과 같은 시작/취소 규칙).
+ * 반경·가상 인선 번호는 후처리(applyNoseComp)에서 보정 번호로 찾아 넣는다.
+ */
+function compFor(s: LatheState, em: LatheEmitter, target: Vec3, isArc: boolean): CompInfo | undefined {
+  const n = s.nose;
+  if (n.side === undefined) return undefined;
+  const info = (phase: CompInfo['phase']): CompInfo => ({ side: n.side ?? 'left', radius: 0, phase });
+  if (n.pending === undefined) return info('active');
+  const inPlane = Math.hypot(target.x - s.programmed.x, target.z - s.programmed.z) > 1e-9;
+  if (!inPlane) return n.pending === 'start' ? undefined : info('active');
+  if (isArc) {
+    em.report(InterpCode.CompOnArcBlock, { code: n.pending === 'start' ? 'G41/G42' : 'G40' });
+    return n.pending === 'start' ? undefined : info('active');
+  }
+  const phase = n.pending;
+  n.pending = undefined;
+  if (phase === 'cancel') n.side = undefined;
+  return info(phase);
+}

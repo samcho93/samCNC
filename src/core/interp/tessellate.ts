@@ -11,9 +11,13 @@ export const ARC_MAX_STEP_RAD = Math.PI / 36;
 /** 원호 하나의 최대 조각 수 (저사양 PC 보호) */
 export const ARC_MAX_SEGMENTS = 720;
 
-/** 이동 하나를 꺾은선으로. dz 만큼 Z 를 내린다 (공구 길이를 빼서 공구 끝 좌표로 바꿀 때) */
-export function tessellateMotion(m: Motion, dz = 0): Vec3[] {
-  const shift = (p: Vec3): Vec3 => ({ x: p.x, y: p.y, z: p.z - dz });
+/**
+ * 이동 하나를 꺾은선으로. offset 만큼 뺀다 (공구 길이·공구 보정을 빼서 공구 끝 좌표로 바꿀 때).
+ * 숫자를 주면 Z 만 뺀다.
+ */
+export function tessellateMotion(m: Motion, offset: number | Vec3 = 0): Vec3[] {
+  const o = typeof offset === 'number' ? { x: 0, y: 0, z: offset } : offset;
+  const shift = (p: Vec3): Vec3 => ({ x: p.x - o.x, y: p.y - o.y, z: p.z - o.z });
   if (m.kind !== 'arc') return [shift(m.start), shift(m.end)];
 
   const [ka, kb, kn] = PLANE_KEYS[m.plane];
