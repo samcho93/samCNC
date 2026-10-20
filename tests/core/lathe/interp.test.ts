@@ -23,7 +23,7 @@ describe('선반 인터프리터: 좌표', () => {
     expect(tip(ms[0])).toEqual({ x: 25, y: 0, z: 2 });
     expect(tip(ms[1])).toEqual({ x: 25, y: 0, z: -20 });
     expect(ms[1]?.programEnd).toEqual({ x: 25, y: 0, z: -20 });
-    expect(ms[1]?.plane).toBeUndefined();
+    expect(ms[1]?.kind).toBe('linear');
   });
 
   it('U·W 증분 (U 는 직경 증분)', () => {
