@@ -20,6 +20,12 @@ export const InterpCode = {
   ToolChangeWithoutT: 'W-INT-014',
   ReferenceReturnInComp: 'W-INT-015',
   SetPositionWithTransform: 'E-INT-016',
+  CycleBlockNotFound: 'E-INT-017',
+  CycleTypeIINotSupported: 'E-INT-018',
+  CycleNotMonotone: 'E-INT-019',
+  CycleInnerNotSupported: 'E-INT-020',
+  CycleShapeEmpty: 'E-INT-021',
+  CycleDepthMissing: 'E-INT-022',
 } as const;
 
 export type InterpCodeValue = (typeof InterpCode)[keyof typeof InterpCode];
@@ -97,6 +103,35 @@ const INTERP_MESSAGES: Record<InterpCodeValue, MessageDef> = {
     severity: 'warning',
     message: '공구 반경 보정 중에 G28 원점 복귀를 합니다. 중간점 이동에 보정이 적용되지 않습니다.',
     hint: 'G28 전에 G40으로 반경 보정을 취소하세요.',
+  },
+  [InterpCode.CycleBlockNotFound]: {
+    severity: 'error',
+    message: '{code}: 형상 블록 N{n} 을(를) 찾을 수 없습니다.',
+    hint: 'P(형상 시작)·Q(형상 끝)에 쓴 번호와 같은 N 번호 블록이 프로그램에 있어야 합니다.',
+  },
+  [InterpCode.CycleTypeIINotSupported]: {
+    severity: 'error',
+    message: 'G71 형상 첫 블록(N{n})에 Z(W) 이동이 있어 Type II(오목 형상)가 됩니다. 이 시뮬레이터는 Type I 만 지원합니다.',
+    hint: '형상 첫 블록은 X(U) 만 지령하세요. 예: N10 G00 X20.',
+  },
+  [InterpCode.CycleNotMonotone]: {
+    severity: 'error',
+    message: 'G71 형상(N{ns}~N{nf})이 단조 증가가 아닙니다. Type I 은 지름이 줄어드는(오목한) 부분을 깎을 수 없습니다.',
+    hint: '형상을 따라갈 때 X 는 줄지 않고 Z 는 늘지 않게 하세요. 오목한 부분은 별도로 가공하세요.',
+  },
+  [InterpCode.CycleInnerNotSupported]: {
+    severity: 'error',
+    message: 'G71 시작점이 형상보다 안쪽(내경 가공)입니다. 내경 황삭은 보링 공구가 필요해 아직 지원하지 않습니다.',
+    hint: '외경 황삭은 시작점 X 를 소재 지름보다 크게 하세요.',
+  },
+  [InterpCode.CycleShapeEmpty]: {
+    severity: 'error',
+    message: '{code} 형상(N{ns}~N{nf})에 이동이 없습니다.',
+  },
+  [InterpCode.CycleDepthMissing]: {
+    severity: 'error',
+    message: 'G71 1회 절입량이 없습니다.',
+    hint: '두 줄 형식이면 앞 블록에 G71 U2. R0.5, 한 줄 형식이면 D 를 쓰세요.',
   },
   [InterpCode.SetPositionWithTransform]: {
     severity: 'error',

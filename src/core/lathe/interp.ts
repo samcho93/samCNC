@@ -10,14 +10,15 @@
 import { estimateTimes, runProgramFlow, type Flow } from '../interp/flow';
 import { arcCenterFromRadius, copy, fromPlane, toPlane, vec } from '../interp/geom';
 import type { ArcMove, CompInfo, LinearMove, MotionContext, ProgramEvent, RapidMove, SourceRef, TimelineItem } from '../interp/types';
-import { WORK_OFFSET_NAMES, type WorkOffsetName } from '../interp/types';
+import { isMotion, WORK_OFFSET_NAMES, type WorkOffsetName } from '../interp/types';
 import type { Units } from '../gcode/units';
 import { feedToMmPerMin, lengthToMm } from '../gcode/units';
 import { viewBlock, type BlockView } from '../gcode/view';
-import type { ParseResult } from '../gcode/ast';
+import type { Block, ParseResult } from '../gcode/ast';
 import { interpMessage, InterpCode, type InterpCodeValue, type MessageParams } from '../messages';
 import type { Diagnostic, Vec3 } from '../types';
 import { latheGroup, LatheGroup, splitT } from './codes';
+import { roughTurnTypeI, type ContourSeg, type RoughError } from './cycles';
 import { applyNoseComp } from './nose';
 
 export { TIP_VECTORS, tipVector } from './nose';
@@ -47,6 +48,8 @@ export interface LatheState {
   /** 적용 중인 공구 보정 벡터 (x 반경, 형상 + 마모) */
   toolOffset: Vec3;
   nose: { side: 'left' | 'right' | undefined; pending: 'start' | 'cancel' | undefined };
+  /** G71 두 줄 형식 첫 블록 값: 절입량 Δd (반경), 후퇴량 e */
+  rough: { depth: number | undefined; retract: number };
   /** 프로그램 좌표 (공구 끝, x 반경) */
   programmed: Vec3;
   /** 기계 좌표 (터렛 기준점, x 반경) */
@@ -83,6 +86,7 @@ export function initialLatheState(setup: LatheSetup): LatheState {
     offsetNo: 0,
     toolOffset: vec(0, 0, 0),
     nose: { side: undefined, pending: undefined },
+    rough: { depth: undefined, retract: DEFAULT_ROUGH_RETRACT_MM },
     programmed: vec(0, 0, 0),
     machine: copy(setup.startMachinePosition),
   };
@@ -96,6 +100,7 @@ export function cloneLatheState(s: LatheState): LatheState {
     shift: copy(s.shift),
     toolOffset: copy(s.toolOffset),
     nose: { ...s.nose },
+    rough: { ...s.rough },
     programmed: copy(s.programmed),
     machine: copy(s.machine),
   };
@@ -219,10 +224,17 @@ export function interpretLathe(
 ): LatheInterpResult {
   const s = initial ? cloneLatheState(initial) : initialLatheState(setup);
   const em = new LatheEmitter(setup, s);
-  const completed = runProgramFlow(parse.blocks, setup.blockDelete, {
+  const blocks = parse.blocks;
+  const indexOf = new Map(blocks.map((b, i) => [b, i] as const));
+  const cycles: CycleCtx = {
+    blocks,
+    indexOf: (b) => indexOf.get(b) ?? -1,
+    allowCycles: true,
+  };
+  const completed = runProgramFlow(blocks, setup.blockDelete, {
     setSource: (src) => (em.source = src),
     report: (code, params) => em.report(code, params),
-    execute: (block) => executeLatheBlock(s, setup, em, viewBlock(block)),
+    execute: (block) => executeLatheBlock(s, setup, em, viewBlock(block), cycles),
   });
   const timeline = applyNoseComp(em.timeline, em, setup);
   const totalTimeSec = estimateTimes(timeline);
@@ -232,9 +244,19 @@ export function interpretLathe(
 // ───────────── 블록 실행 ─────────────
 
 const PROGRAM_NUMBER_DIVISOR = 10000;
+/** G71 한 줄 형식(또는 첫 블록이 없을 때)의 후퇴량 e [mm]. 실제 기계는 파라미터로 정한다 */
+export const DEFAULT_ROUGH_RETRACT_MM = 0.5;
 const MS_PER_SECOND = 1000;
 
-function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView): Flow {
+/** 복합 반복 사이클이 형상 블록을 찾고 실행하는 데 필요한 것 */
+interface CycleCtx {
+  blocks: readonly Block[];
+  indexOf(block: Block): number;
+  /** 형상 블록 안에서 다시 사이클을 실행하지 않게 */
+  allowCycles: boolean;
+}
+
+function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView, cyc: CycleCtx): Flow {
   const m = (c: number): boolean => v.hasM(c);
   if (v.hasG(20)) s.units = 'inch';
   if (v.hasG(21)) s.units = 'mm';
@@ -297,6 +319,11 @@ function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v
   if (m(8)) {
     s.coolant = true;
     em.event({ kind: 'coolant', on: true });
+  }
+
+  if (v.hasG(71) || v.hasG(70)) {
+    if (!cyc.allowCycles) return { kind: 'next' };
+    return v.hasG(71) ? runG71(s, setup, em, v, cyc) : runG70(s, setup, em, v, cyc);
   }
 
   executeMotion(s, setup, em, v);
@@ -438,4 +465,133 @@ function compFor(s: LatheState, em: LatheEmitter, target: Vec3, isArc: boolean):
   n.pending = undefined;
   if (phase === 'cancel') n.side = undefined;
   return info(phase);
+}
+
+// ───────────── 복합 반복 사이클 (G71 / G70) ─────────────
+
+/** 형상 블록 N(ns) ~ N(nf) 의 인덱스. 사이클 블록 다음에서 먼저 찾고, 없으면 처음부터 */
+function shapeRange(v: BlockView, cyc: CycleCtx, em: LatheEmitter, code: string): [number, number] | undefined {
+  const p = v.get('P');
+  const q = v.get('Q');
+  if (!p || !q) return undefined; // 문법 검사(E-CHK-608)가 보고한다
+  const here = cyc.indexOf(v.block);
+  const find = (n: number): number => {
+    const after = cyc.blocks.findIndex((b, i) => i > here && b.blockNumber === n);
+    return after >= 0 ? after : cyc.blocks.findIndex((b) => b.blockNumber === n);
+  };
+  const ns = find(p.value);
+  const nf = find(q.value);
+  if (ns < 0) em.report(InterpCode.CycleBlockNotFound, { code, n: p.value });
+  else if (nf < 0) em.report(InterpCode.CycleBlockNotFound, { code, n: q.value });
+  if (ns < 0 || nf < 0 || nf < ns) return undefined;
+  return [ns, nf];
+}
+
+const ROUGH_ERROR: Record<RoughError, InterpCodeValue> = {
+  empty: InterpCode.CycleShapeEmpty,
+  notMonotone: InterpCode.CycleNotMonotone,
+  inner: InterpCode.CycleInnerNotSupported,
+  depth: InterpCode.CycleDepthMissing,
+};
+
+/**
+ * G71 외경 황삭 (Type I). 두 줄 형식: G71 U(Δd) R(e) / G71 P Q U(Δu) W(Δw) F, 한 줄 형식: G71 P Q U W D(Δd) F.
+ * 끝나면 형상 마지막 블록(nf) 다음 블록으로 간다.
+ */
+function runG71(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView, cyc: CycleCtx): Flow {
+  const units = s.units;
+  const p = v.get('P');
+  const u = v.get('U');
+  if (!p) {
+    // 두 줄 형식 첫 블록: U = 절입량(반경), R = 후퇴량
+    if (u) s.rough.depth = lengthToMm(u, units);
+    const r = v.get('R');
+    if (r) s.rough.retract = lengthToMm(r, units);
+    return { kind: 'next' };
+  }
+  const range = shapeRange(v, cyc, em, 'G71');
+  if (!range) return { kind: 'next' };
+  const [ns, nf] = range;
+  const after: Flow = { kind: 'goto', index: nf + 1 };
+
+  const d = v.get('D');
+  const depth = d ? lengthToMm(d, units) : s.rough.depth;
+  const retract = d ? DEFAULT_ROUGH_RETRACT_MM : s.rough.retract;
+  if (depth === undefined) {
+    em.report(InterpCode.CycleDepthMissing);
+    return after;
+  }
+  const first = cyc.blocks[ns];
+  if (first && (first.words.some((w) => w.letter === 'Z' || w.letter === 'W'))) {
+    em.report(InterpCode.CycleTypeIINotSupported, { n: first.blockNumber ?? ns });
+    return after;
+  }
+
+  const contour = extractContour(s, setup, cyc, ns, nf);
+  const w = v.get('W');
+  const start = { r: s.programmed.x, z: s.programmed.z };
+  const res = roughTurnTypeI(start, contour, {
+    depth,
+    retract,
+    allowR: u ? lengthToMm(u, units) / 2 : 0,
+    allowZ: w ? lengthToMm(w, units) : 0,
+  });
+  if (res.error) {
+    em.report(ROUGH_ERROR[res.error], { code: 'G71', ns: cyc.blocks[ns]?.blockNumber ?? ns, nf: cyc.blocks[nf]?.blockNumber ?? nf });
+    return after;
+  }
+  for (const m of res.moves) {
+    const to = vec(m.to.r, 0, m.to.z);
+    if (m.kind === 'arc') em.arc(to, vec(m.center.r, 0, m.center.z), m.clockwise);
+    else em.line(m.kind, to);
+  }
+  return after;
+}
+
+/** 형상 블록을 실행하지 않고 읽어 윤곽(A′ → B)을 얻는다. 첫 블록의 A → A′ 이동은 뺀다 */
+function extractContour(s: LatheState, setup: LatheSetup, cyc: CycleCtx, ns: number, nf: number): ContourSeg[] {
+  const zero = (): Vec3 => vec(0, 0, 0);
+  const scratchSetup: LatheSetup = {
+    ...setup,
+    workOffsets: { G54: zero(), G55: zero(), G56: zero(), G57: zero(), G58: zero(), G59: zero() },
+  };
+  const scratch = cloneLatheState(s);
+  scratch.toolOffset = zero();
+  scratch.shift = zero();
+  scratch.nose = { side: undefined, pending: undefined };
+  scratch.machine = copy(scratch.programmed);
+  const em = new LatheEmitter(scratchSetup, scratch);
+  const sub: CycleCtx = { ...cyc, allowCycles: false };
+  for (let i = ns; i <= nf; i++) {
+    const b = cyc.blocks[i];
+    if (b && b.words.length > 0) executeLatheBlock(scratch, scratchSetup, em, viewBlock(b), sub);
+  }
+  const motions = em.timeline.filter(isMotion);
+  const out: ContourSeg[] = [];
+  motions.slice(1).forEach((m) => {
+    const from = { r: m.start.x, z: m.start.z };
+    const to = { r: m.end.x, z: m.end.z };
+    if (m.kind === 'arc') out.push({ kind: 'arc', from, to, center: { r: m.center.x, z: m.center.z }, clockwise: m.clockwise });
+    else out.push({ kind: 'line', from, to });
+  });
+  return out;
+}
+
+/** G70 정삭: 형상 블록을 그대로 실행하고 (F·인선 R 보정 포함) 시작점으로 돌아간다 */
+function runG70(s: LatheState, setup: LatheSetup, em: LatheEmitter, v: BlockView, cyc: CycleCtx): Flow {
+  const range = shapeRange(v, cyc, em, 'G70');
+  if (!range) return { kind: 'next' };
+  const [ns, nf] = range;
+  const start = copy(s.programmed);
+  const here = em.source;
+  const sub: CycleCtx = { ...cyc, allowCycles: false };
+  for (let i = ns; i <= nf; i++) {
+    const b = cyc.blocks[i];
+    if (!b || b.words.length === 0) continue;
+    em.source = { blockIndex: i, line: b.line, ...(b.blockNumber !== undefined && { blockNumber: b.blockNumber }) };
+    executeLatheBlock(s, setup, em, viewBlock(b), sub);
+  }
+  em.source = here;
+  em.line('rapid', start, compFor(s, em, start, false));
+  return { kind: 'next' };
 }

@@ -34,6 +34,8 @@ const LATHE_G: ReadonlyArray<readonly [number, LatheGroupValue]> = [
   [41, LatheGroup.NoseComp],
   [42, LatheGroup.NoseComp],
   [50, LatheGroup.NonModal],
+  [70, LatheGroup.NonModal],
+  [71, LatheGroup.NonModal],
   [54, LatheGroup.WorkCoord],
   [55, LatheGroup.WorkCoord],
   [56, LatheGroup.WorkCoord],
@@ -47,7 +49,7 @@ const LATHE_G: ReadonlyArray<readonly [number, LatheGroupValue]> = [
 ];
 
 /** 선반 문법이지만 이 단계에서는 아직 시뮬레이션하지 않는 코드 (다음 단계에서 지원 예정) */
-export const LATHE_PLANNED_G: ReadonlySet<number> = new Set([32, 70, 71, 72, 73, 74, 75, 76, 90, 92, 94]);
+export const LATHE_PLANNED_G: ReadonlySet<number> = new Set([32, 72, 73, 74, 75, 76, 90, 92, 94]);
 
 export const LATHE_M_CODES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5, 8, 9, 30, 98, 99]);
 
@@ -56,8 +58,14 @@ export const LATHE_ADDRESSES: ReadonlySet<string> = new Set([
   'G', 'M', 'X', 'Z', 'U', 'W', 'I', 'K', 'R', 'F', 'S', 'T', 'P', 'Q', 'D', 'A', 'L',
 ]);
 
-/** 길이 주소 (소수점 없으면 0.001mm 단위) */
+/**
+ * 길이 주소 (소수점 없으면 0.001mm 단위 → 소수점 누락 경고 대상).
+ * D(한 줄 형식 사이클의 절입량)는 원래 소수점 없이 쓰는 주소라 경고하지 않는다 (D2000 = 2mm, D2. 는 문법 오류).
+ */
 export const LATHE_LENGTH_ADDRESSES: ReadonlySet<string> = new Set(['X', 'Z', 'U', 'W', 'I', 'K', 'R']);
+
+/** 복합 반복 사이클 (U·W·R·D 가 이동이 아니라 사이클 값) */
+export const LATHE_CYCLE_G: ReadonlySet<number> = new Set([70, 71]);
 
 export function latheGroup(g: number): LatheGroupValue | undefined {
   for (const [code, group] of LATHE_G) if (Math.abs(code - g) < CODE_NUMBER_EPSILON) return group;

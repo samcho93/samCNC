@@ -36,9 +36,9 @@ M30
 
 describe('선반 문법 검사: 오류·경고', () => {
   it(`${CheckCode.LathePlannedCode}: 아직 실행하지 않는 선반 사이클`, () => {
-    const d = checkLatheProgram(prog('G71 U2. R0.5')).diagnostics;
+    const d = checkLatheProgram(prog('G72 W2. R0.5')).diagnostics;
     expect(d.map((x) => x.code)).toEqual([CheckCode.LathePlannedCode]);
-    expect(d[0]?.message).toContain('G71');
+    expect(d[0]?.message).toContain('G72');
   });
 
   it(`${CheckCode.LatheUnsupportedAddress}: Y 축은 선반에서 쓰지 않는다`, () => {
@@ -99,5 +99,36 @@ describe('선반 원호 검사 (X 직경, I 반경 증분)', () => {
 
   it(`${CheckCode.ArcCenterMissing} 와 J 는 무시`, () => {
     expect(codesIn('G00 X40. Z-30.\nG02 X60. Z-40. F0.1')).toEqual([CheckCode.ArcCenterMissing]);
+  });
+});
+
+describe('선반 문법 검사: G71 / G70', () => {
+  const SHAPE = 'N10 G00 X20.\nN20 G01 Z-20.\nN30 X40.\nN40 Z-40.\nN50 X52.';
+  const two = (g71: string): string => prog(`G00 X52. Z2.\n${g71}\n${SHAPE}\nG70 P10 Q50`);
+
+  it('두 줄 형식·한 줄 형식 모두 진단이 없다 (U·W 를 이동으로 보지 않는다)', () => {
+    expect(codes(two('G71 U2. R0.5\nG71 P10 Q50 U0.4 W0.1 F0.25'))).toEqual([]);
+    expect(codes(two('G71 P10 Q50 U0.4 W0.1 D2000 F0.25'))).toEqual([]);
+  });
+
+  it(`${CheckCode.CycleShapeRangeMissing}: Q 없음`, () => {
+    expect(codes(two('G71 U2. R0.5\nG71 P10 U0.4 W0.1 F0.25'))).toEqual([CheckCode.CycleShapeRangeMissing]);
+  });
+
+  it(`${CheckCode.CycleRoughDepthMissing}: 첫 블록도 D 도 없음`, () => {
+    expect(codes(two('G71 P10 Q50 U0.4 W0.1 F0.25'))).toEqual([CheckCode.CycleRoughDepthMissing]);
+  });
+
+  it(`${CheckCode.CycleShapeBlockMissing}: Q 의 N 번호가 없음`, () => {
+    expect(codes(two('G71 U2. R0.5\nG71 P10 Q60 U0.4 W0.1 F0.25'))).toEqual([CheckCode.CycleShapeBlockMissing]);
+  });
+
+  it(`${CheckCode.CycleShapeFirstMotion}: 형상 첫 블록에 G00/G01 없음`, () => {
+    const src = two('G71 U2. R0.5\nG71 P10 Q50 U0.4 W0.1 F0.25').replace('N10 G00 X20.', 'N10 X20.');
+    expect(codes(src)).toEqual([CheckCode.CycleShapeFirstMotion, CheckCode.CycleShapeFirstMotion]);
+  });
+
+  it('G71 U2 (소수점 없음) → 0.002mm 절입 경고', () => {
+    expect(codes(two('G71 U2 R0.5\nG71 P10 Q50 U0.4 W0.1 F0.25'))).toEqual([CheckCode.MissingDecimalPoint]);
   });
 });

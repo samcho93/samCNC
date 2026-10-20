@@ -20,6 +20,10 @@ import travelLimit from './24-travel-limit.nc?raw';
 import latheStepShaft from './lathe/L01-step-shaft.nc?raw';
 import latheTaperArc from './lathe/L02-taper-arc.nc?raw';
 import latheCenterDrill from './lathe/L03-center-drill.nc?raw';
+import latheG71Two from './lathe/L04-g71-two-block.nc?raw';
+import latheG71One from './lathe/L05-g71-one-block.nc?raw';
+import latheG71Errors from './lathe/L12-g71-errors.nc?raw';
+import latheG71Concave from './lathe/L13-g71-concave.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
@@ -175,11 +179,43 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'lathe',
+    id: 'L04-g71-two-block',
+    category: 'normal',
+    title: 'G71 황삭 + G70 정삭 (두 줄 형식)',
+    description: '형상을 N10~N80 에 한 번만 쓰고, G71 로 황삭한 뒤 정삭 공구와 G42 로 G70 정삭합니다.',
+    source: latheG71Two,
+  },
+  {
+    machine: 'lathe',
+    id: 'L05-g71-one-block',
+    category: 'normal',
+    title: 'G71 황삭 + G70 정삭 (한 줄 형식)',
+    description: '같은 형상을 한 줄 형식 G71 P Q U W D F 로 황삭합니다. 두 줄 형식과 무엇이 다른지 비교해 보세요.',
+    source: latheG71One,
+  },
+  {
+    machine: 'lathe',
     id: 'L11-lathe-errors',
     category: 'error',
     title: '선반 오류 찾기',
     description: '공구 지령, 주속 일정 제어, 원호 중심에 실수가 있습니다.',
     source: latheErrors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L12-g71-errors',
+    category: 'error',
+    title: 'G71 · G70 오류 찾기',
+    description: '황삭 사이클에 빠진 값과, 정삭 사이클이 가리키는 형상 블록에 실수가 있습니다.',
+    source: latheG71Errors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L13-g71-concave',
+    category: 'error',
+    title: 'G71 이 멈추는 형상',
+    description: '문법은 맞지만 G71 이 실행되지 않습니다. 형상을 따라가며 지름 변화를 살펴보세요.',
+    source: latheG71Concave,
   },
   {
     machine: 'lathe',

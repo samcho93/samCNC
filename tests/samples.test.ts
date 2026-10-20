@@ -167,3 +167,31 @@ describe('선반 오류·충돌 연습', () => {
     expect(r.diagnostics.find((d) => d.code.startsWith('E-COL'))).toMatchObject({ code, blockNumber });
   });
 });
+
+describe('선반 G71 / G70 예제', () => {
+  it.each([['L04-g71-two-block'], ['L05-g71-one-block']])('%s: 정삭 치수 Ø20 · 테이퍼 · Ø30', (id) => {
+    const r = analyzeLathe(id);
+    expect(r.diagnostics).toEqual([]);
+    expect(radiusAt(r, -10)).toBeCloseTo(10, 1);
+    expect(radiusAt(r, -20)).toBeCloseTo(12.5, 1);
+    expect(radiusAt(r, -30)).toBeCloseTo(15, 1);
+    expect(radiusAt(r, -45)).toBeCloseTo(25, 3);
+  });
+
+  it('두 줄 형식과 한 줄 형식은 같은 형상을 만든다', () => {
+    const a = analyzeLathe('L04-g71-two-block').profile.heights;
+    const b = analyzeLathe('L05-g71-one-block').profile.heights;
+    expect(Array.from(b)).toEqual(Array.from(a));
+  });
+
+  it('L12-g71-errors: 절입량 없음, G70 Q 의 블록 없음', () => {
+    const codes = analyzeLathe('L12-g71-errors').diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['E-CHK-609', 'E-CHK-610']));
+  });
+
+  it('L13-g71-concave: 단조가 아닌 형상 → G71 실행 안 함', () => {
+    const codes = analyzeLathe('L13-g71-concave').diagnostics.map((d) => d.code);
+    expect(codes).toContain('E-INT-019');
+    expect(codes.filter((c) => c.startsWith('E-CHK') || c.startsWith('E-SYN'))).toEqual([]);
+  });
+});

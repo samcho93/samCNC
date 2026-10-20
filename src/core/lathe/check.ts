@@ -12,7 +12,16 @@ import { lengthInProgramUnits, lengthToMm, type Units } from '../gcode/units';
 import { viewBlock, type BlockView } from '../gcode/view';
 import { CheckCode, checkMessage, type CheckCodeValue, type MessageParams } from '../messages';
 import type { Diagnostic } from '../types';
-import { LATHE_ADDRESSES, LATHE_LENGTH_ADDRESSES, LATHE_M_CODES, LATHE_PLANNED_G, latheGroup, LatheGroup, splitT } from './codes';
+import {
+  LATHE_ADDRESSES,
+  LATHE_CYCLE_G,
+  LATHE_LENGTH_ADDRESSES,
+  LATHE_M_CODES,
+  LATHE_PLANNED_G,
+  latheGroup,
+  LatheGroup,
+  splitT,
+} from './codes';
 
 interface LState {
   units: Units;
@@ -27,6 +36,8 @@ interface LState {
   feedWarned: boolean;
   spindleWarned: boolean;
   toolWarned: boolean;
+  /** G71 두 줄 형식 첫 블록으로 절입량이 정해졌는지 */
+  roughDepthSet: boolean;
 }
 
 const initial = (): LState => ({
@@ -41,6 +52,7 @@ const initial = (): LState => ({
   feedWarned: false,
   spindleWarned: false,
   toolWarned: false,
+  roughDepthSet: false,
 });
 
 const unknown = (): LState => ({ ...initial(), motion: undefined, feed: 'unknown', spindle: 'unknown', maxRpmSet: true, toolSelected: undefined });
@@ -63,6 +75,8 @@ export function checkLatheBlocks(blocks: readonly Block[]): Diagnostic[] {
   let s = initial();
   let executedAny = false;
   let hasEnd = false;
+  const byNumber = new Map<number, Block>();
+  for (const b of blocks) if (b.blockNumber !== undefined && !byNumber.has(b.blockNumber)) byNumber.set(b.blockNumber, b);
 
   for (const block of blocks) {
     if (block.programNumber !== undefined && executedAny) s = unknown();
@@ -80,9 +94,14 @@ export function checkLatheBlocks(blocks: readonly Block[]): Diagnostic[] {
     decimalRule(v, s, report);
     const prev = { ...s };
     applyModal(s, v, report);
-    arcRule(v, prev, s, report);
-    motionRule(v, s, report);
-    advance(v, prev, s);
+    if (v.gWords.some((w) => LATHE_CYCLE_G.has(w.value))) {
+      // 복합 반복 사이클: U·W·R·D 는 이동이 아니라 사이클 값이므로 위치·원호·이송 검사를 하지 않는다
+      cycleRule(v, s, byNumber, report);
+    } else {
+      arcRule(v, prev, s, report);
+      motionRule(v, s, report);
+      advance(v, prev, s);
+    }
     if (v.mWords.some((w) => PROGRAM_END_CODES.has(w.value))) hasEnd = true;
   }
 
@@ -270,4 +289,34 @@ function advance(v: BlockView, prev: LState, s: LState): void {
   const end = endpoint(v, prev, s.units);
   s.r = end.r;
   s.z = end.z;
+}
+
+/** G71 / G70 블록 구조 검사 (두 줄·한 줄 형식) */
+function cycleRule(v: BlockView, s: LState, byNumber: ReadonlyMap<number, Block>, report: Report): void {
+  const g = v.gWords.find((w) => LATHE_CYCLE_G.has(w.value));
+  if (!g) return;
+  const code = formatCode('G', g.value);
+  const p = v.get('P');
+  const q = v.get('Q');
+  if (g.value === 71 && !p && !q) {
+    // 두 줄 형식 첫 블록 (U = 절입량, R = 후퇴량)
+    if (v.get('U')) s.roughDepthSet = true;
+    else report(CheckCode.CycleRoughDepthMissing, g.column);
+    return;
+  }
+  if (!p || !q) {
+    report(CheckCode.CycleShapeRangeMissing, g.column, { code });
+    return;
+  }
+  if (g.value === 71 && !v.get('D') && !s.roughDepthSet) report(CheckCode.CycleRoughDepthMissing, g.column);
+  for (const [letter, w] of [
+    ['P', p],
+    ['Q', q],
+  ] as const) {
+    if (!byNumber.has(w.value)) report(CheckCode.CycleShapeBlockMissing, w.column, { code, letter, n: w.value });
+  }
+  const first = byNumber.get(p.value);
+  if (first && !first.words.some((w) => w.letter === 'G' && (w.value === 0 || w.value === 1))) {
+    report(CheckCode.CycleShapeFirstMotion, p.column, { n: p.value });
+  }
 }

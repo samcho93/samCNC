@@ -16,7 +16,9 @@ export type Flow =
   | { kind: 'next' }
   | { kind: 'end' }
   | { kind: 'call'; program: number; repeats: number }
-  | { kind: 'return'; sequence?: number };
+  | { kind: 'return'; sequence?: number }
+  /** 지정 블록(인덱스)으로 건너뛴다 (선반 G71: 형상 블록 다음으로) */
+  | { kind: 'goto'; index: number };
 
 export interface FlowHost {
   setSource(source: SourceRef): void;
@@ -70,6 +72,9 @@ export function runProgramFlow(blocks: readonly Block[], blockDelete: boolean, h
     switch (flow.kind) {
       case 'next':
         pc++;
+        break;
+      case 'goto':
+        pc = flow.index;
         break;
       case 'end':
         completed = true;

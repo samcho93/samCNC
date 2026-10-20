@@ -46,6 +46,10 @@ export const CheckCode = {
   LatheNoToolSelected: 'W-CHK-605',
   LatheToolWithoutOffset: 'W-CHK-606',
   LatheWrongPlane: 'E-CHK-607',
+  CycleShapeRangeMissing: 'E-CHK-608',
+  CycleRoughDepthMissing: 'E-CHK-609',
+  CycleShapeBlockMissing: 'E-CHK-610',
+  CycleShapeFirstMotion: 'E-CHK-611',
 } as const;
 
 export type CheckCodeValue = (typeof CheckCode)[keyof typeof CheckCode];
@@ -80,6 +84,26 @@ const CHECK_MESSAGES: Record<CheckCodeValue, MessageDef> = {
     severity: 'warning',
     message: 'T{raw}: 보정 번호 없이 공구를 선택했습니다. 공구 보정이 적용되지 않습니다.',
     hint: '공구 2자리 + 보정 2자리로 쓰세요. 예: T0101',
+  },
+  [CheckCode.CycleShapeRangeMissing]: {
+    severity: 'error',
+    message: '{code}에 형상 시작 P 와 형상 끝 Q 가 모두 필요합니다.',
+    hint: '예: {code} P10 Q50 — N10 부터 N50 까지가 가공 형상입니다.',
+  },
+  [CheckCode.CycleRoughDepthMissing]: {
+    severity: 'error',
+    message: 'G71 1회 절입량이 없습니다.',
+    hint: '두 줄 형식: 앞 블록에 G71 U2. R0.5 (U = 절입량). 한 줄 형식: D2000 (소수점 없이 0.001mm 단위).',
+  },
+  [CheckCode.CycleShapeBlockMissing]: {
+    severity: 'error',
+    message: '{code} {letter}{n}: 형상 블록 N{n} 이 프로그램에 없습니다.',
+    hint: '{letter} 에 쓴 번호와 같은 N 번호를 형상 블록 앞에 붙이세요.',
+  },
+  [CheckCode.CycleShapeFirstMotion]: {
+    severity: 'error',
+    message: '형상 첫 블록 N{n} 에 G00 또는 G01 이 없습니다.',
+    hint: '형상 첫 블록은 G00 또는 G01 로 시작하세요. 예: N10 G00 X20.',
   },
   [CheckCode.LatheWrongPlane]: {
     severity: 'error',
