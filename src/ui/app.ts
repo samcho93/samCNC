@@ -6,11 +6,14 @@
 import { checkProgram, type CheckResult } from '../core/check';
 import { defaultSetup, interpret, isMotion, type MachineSetup } from '../core/interp';
 import { CheckCode, InterpCode } from '../core/messages';
+import { collisionDiagnostic, collisionDiagnostics } from '../core/sim/collision/report';
+import { checkTravel } from '../core/sim/collision/travel';
 import { DEFAULT_CELL_SIZE_MM, type SimSetup } from '../core/sim/mill/simulator';
 import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
+import { SimClient } from './simClient';
 import { SAMPLE_PROGRAM } from './sample';
 import { STRINGS } from './strings';
 
@@ -144,13 +147,15 @@ export function mountApp(root: HTMLElement): void {
     status.textContent = block ? STRINGS.selectedBlock(block.line, block.text) : STRINGS.noSelection;
   };
 
-  const runProgram = (): void => {
-    result = checkProgram(editor.value);
-    const run = interpret(result.parse, setup);
-    // 프로그램 끝 누락은 문법 검사(W-CHK-506)가 이미 알려 주면 실행 단계 경고(W-INT-005)는 생략한다
-    const endReported = result.diagnostics.some((d) => d.code === CheckCode.ProgramEndMissing);
-    const runDiags = run.diagnostics.filter((d) => !(endReported && d.code === InterpCode.ProgramEndNotReached));
-    const diags = [...result.diagnostics, ...runDiags].sort((a, b) => a.line - b.line);
+  // 충돌 검사용 워커 (재생용과 별개로 프로그램 전체를 끝까지 깎아 본다)
+  const analysis = new SimClient();
+  let baseDiags: Diagnostic[] = [];
+  let collisionDiags: Diagnostic[] = [];
+  let analyzing = false;
+  let summaryBase = '';
+
+  const showDiagnostics = (): void => {
+    const diags = [...baseDiags, ...collisionDiags].sort((a, b) => a.line - b.line);
     editor.setDiagnostics(diags);
     renderDiagnostics(diagList, diags, (line) => {
       editor.selectLine(line);
@@ -158,8 +163,37 @@ export function mountApp(root: HTMLElement): void {
     });
     const errors = diags.filter((d) => d.severity === 'error').length;
     const warnings = diags.filter((d) => d.severity === 'warning').length;
+    const collisions = analyzing
+      ? STRINGS.analyzing
+      : STRINGS.collisionCount(collisionDiags.filter((d) => d.severity === 'error').length);
+    summary.textContent = `${STRINGS.parseSummary(result?.parse.blocks.length ?? 0, errors, warnings)} · ${summaryBase} · ${collisions}`;
+  };
+
+  const runProgram = (): void => {
+    result = checkProgram(editor.value);
+    const run = interpret(result.parse, setup);
+    // 프로그램 끝 누락은 문법 검사(W-CHK-506)가 이미 알려 주면 실행 단계 경고(W-INT-005)는 생략한다
+    const endReported = result.diagnostics.some((d) => d.code === CheckCode.ProgramEndMissing);
+    const runDiags = run.diagnostics.filter((d) => !(endReported && d.code === InterpCode.ProgramEndNotReached));
+    baseDiags = [...result.diagnostics, ...runDiags];
     const motions = run.timeline.filter(isMotion);
-    summary.textContent = `${STRINGS.parseSummary(result.parse.blocks.length, errors, warnings)} · ${STRINGS.interpSummary(motions.length, run.totalTimeSec)}`;
+    summaryBase = STRINGS.interpSummary(motions.length, run.totalTimeSec);
+
+    // 이송 한계는 바로 계산, 소재 충돌은 워커에서
+    const travel = checkTravel(motions, setup.travel);
+    collisionDiags = travel.map((c) => collisionDiagnostic(c, simSetup.tools));
+    analyzing = true;
+    analysis.onDone = (_cursor, simSummary) => {
+      analyzing = false;
+      collisionDiags = collisionDiagnostics(simSummary, travel, motions, simSetup.tools);
+      const all = [...simSummary.collisions, ...travel];
+      player?.setCollisions(all.map((collision) => ({ collision, diagnostic: collisionDiagnostic(collision, simSetup.tools) })));
+      showDiagnostics();
+    };
+    analysis.init(motions, setup, simSetup);
+    analysis.runToEnd();
+
+    showDiagnostics();
     viewer?.setMotions(motions);
     player?.load(run.timeline);
     if (firstRun) viewer?.fit();

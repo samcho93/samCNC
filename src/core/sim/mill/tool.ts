@@ -14,8 +14,11 @@ export interface ToolDef {
   pointAngleDeg?: number;
   /** 실제 공구 길이: 주축 게이지 라인 ~ 공구 끝 [mm] */
   length: number;
-  /** 날 길이 [mm] (충돌 검사용, 이후 단계) */
+  /** 날 길이 [mm]. 이보다 깊이 들어가면 생크가 소재에 닿는다 */
   fluteLength: number;
+  /** 홀더 지름·길이 [mm] (없으면 범용 기본값). 홀더 아래면 = 주축 게이지 라인 */
+  holderDiameter?: number;
+  holderLength?: number;
   /** 화면 표시용 이름 */
   name?: string;
 }
@@ -24,6 +27,17 @@ export interface ToolDef {
 export type ToolTable = Record<number, ToolDef>;
 
 const DEFAULT_DRILL_POINT_ANGLE_DEG = 118;
+
+/** 범용 홀더 형상 [mm] (특정 제조사 형상이 아님) */
+export const DEFAULT_HOLDER_DIAMETER_MM = 40;
+export const DEFAULT_HOLDER_LENGTH_MM = 45;
+
+export function holderOf(tool: ToolDef): { diameter: number; length: number } {
+  return {
+    diameter: tool.holderDiameter ?? DEFAULT_HOLDER_DIAMETER_MM,
+    length: tool.holderLength ?? DEFAULT_HOLDER_LENGTH_MM,
+  };
+}
 const DEG_TO_RAD = Math.PI / 180;
 
 /** 공구 바닥 높이 함수: 반경 r [mm] → 공구 끝 기준 높이 [mm]. r 이 공구 밖이면 undefined */

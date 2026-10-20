@@ -4,17 +4,21 @@
  */
 
 import type { MachineSetup, Motion, TimelineItem } from '../core/interp/types';
+import type { Collision } from '../core/sim/collision/types';
+import type { Diagnostic } from '../core/types';
 import type { SimSetup, SimSummary } from '../core/sim/mill/simulator';
 import {
   blockAt,
   buildPlayback,
   machinePositionAt,
   motionCursorAt,
+  motionTime,
   nextPause,
   type Playback,
   type PauseReason,
 } from '../core/sim/playback';
 import type { PathViewer } from '../render/PathViewer';
+import { CollisionMarkers } from '../render/CollisionMarkers';
 import { StockMesh } from '../render/StockMesh';
 import { ToolModel } from '../render/ToolModel';
 import { SimClient } from './simClient';
@@ -42,6 +46,10 @@ export class SimPlayer {
 
   private readonly client = new SimClient();
   private readonly tool = new ToolModel();
+  private readonly markers = new CollisionMarkers();
+  /** 알람 시각(오름차순)과 그 진단 */
+  private alarmTimes: number[] = [];
+  private alarmDiags: Diagnostic[] = [];
   private stock: StockMesh | undefined;
   private pb: Playback = buildPlayback([]);
   private t = 0;
@@ -111,6 +119,7 @@ export class SimPlayer {
     this.element.append(row1, row2, row3, this.statusLabel, this.summaryLabel);
 
     deps.viewer.add(this.tool.object);
+    deps.viewer.add(this.markers.object);
     this.client.onReady = (grid, heights) => {
       const first = !this.stock;
       if (this.stock) {
@@ -134,7 +143,19 @@ export class SimPlayer {
   load(timeline: readonly TimelineItem[]): void {
     this.pause();
     this.pb = buildPlayback(timeline);
+    this.setCollisions([]);
     this.restartAt(0);
+  }
+
+  /** 충돌 검사 결과: 재생 중 그 시각에 알람으로 멈추고, 위치를 빨간 점으로 표시한다 */
+  setCollisions(items: readonly { collision: Collision; diagnostic: Diagnostic }[]): void {
+    const timed = items
+      .map((it) => ({ ...it, time: motionTime(this.pb, it.collision.motionIndex, it.collision.fraction) }))
+      .sort((a, b) => a.time - b.time);
+    this.alarmTimes = timed.map((t) => t.time);
+    this.alarmDiags = timed.map((t) => t.diagnostic);
+    this.markers.setPoints(items.map((it) => it.collision.point));
+    this.deps.viewer.requestRender();
   }
 
   private motions(): Motion[] {
@@ -176,14 +197,20 @@ export class SimPlayer {
     this.playing = true;
     this.playBtn.textContent = STRINGS.playerPause;
     this.statusLabel.textContent = '';
+    this.statusLabel.classList.remove('player-status-alarm');
     this.lastFrame = -1; // 첫 프레임 시각을 기준으로 삼는다
     requestAnimationFrame((now) => this.frame(now));
   }
 
-  private pause(reason?: PauseReason): void {
+  private pause(reason?: PauseReason, alarmIndex?: number): void {
     this.playing = false;
     this.playBtn.textContent = STRINGS.playerStart;
-    if (reason) this.statusLabel.textContent = STRINGS.pauseReason[reason];
+    this.statusLabel.classList.toggle('player-status-alarm', reason === 'alarm');
+    if (!reason) return;
+    const d = alarmIndex === undefined ? undefined : this.alarmDiags[alarmIndex];
+    this.statusLabel.textContent = d
+      ? STRINGS.alarmPause(STRINGS.diagnosticLine(d.line, d.blockNumber), d.message)
+      : STRINGS.pauseReason[reason];
   }
 
   private frame(now: number): void {
@@ -192,10 +219,14 @@ export class SimPlayer {
     const dt = this.lastFrame < 0 ? 0 : Math.max(0, Math.min(MAX_FRAME_DT_S, (now - this.lastFrame) / 1000));
     this.lastFrame = now;
     const target = Math.min(this.pb.total, this.t + dt * this.speed);
-    const stop = nextPause(this.pb, this.t, target, { singleBlock: this.singleBlock, optionalStop: this.optionalStop });
+    const stop = nextPause(this.pb, this.t, target, {
+      singleBlock: this.singleBlock,
+      optionalStop: this.optionalStop,
+      alarms: this.alarmTimes,
+    });
     if (stop) {
       this.seek(stop.time);
-      this.pause(stop.reason);
+      this.pause(stop.reason, stop.alarmIndex);
       // 정지 지점을 지나가도록 아주 조금 앞으로 (다시 시작하면 같은 곳에서 멈추지 않게)
       this.t = stop.time + 1e-9;
       return;

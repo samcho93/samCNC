@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseProgram } from '../../../src/core/gcode/parser';
 import { defaultSetup, interpret } from '../../../src/core/interp';
-import { blockAt, buildPlayback, machinePositionAt, motionCursorAt, nextPause } from '../../../src/core/sim/playback';
+import {
+  blockAt,
+  buildPlayback,
+  machinePositionAt,
+  motionCursorAt,
+  motionTime,
+  nextPause,
+} from '../../../src/core/sim/playback';
 
 /** 이송 6000mm/min = 100mm/s 로 시간 계산이 쉽게 */
 const pbOf = (src: string) =>
@@ -58,5 +65,14 @@ describe('playback', () => {
 
   it('범위 안에 정지할 곳이 없으면 undefined', () => {
     expect(nextPause(pbOf(SRC), 0, 0.5, OPTS)).toBeUndefined();
+  });
+
+  it('충돌 알람 시각에 멈춘다 (다른 정지보다 먼저면)', () => {
+    const pb = pbOf(SRC);
+    const t = motionTime(pb, 1, 0.5);
+    expect(t).toBeCloseTo(1.25);
+    expect(nextPause(pb, 0, 10, { ...OPTS, alarms: [t] })).toMatchObject({ reason: 'alarm', alarmIndex: 0, time: t });
+    // 알람을 지나간 뒤에는 다시 멈추지 않는다
+    expect(nextPause(pb, t + 1e-9, 2, { ...OPTS, alarms: [t] })).toBeUndefined();
   });
 });

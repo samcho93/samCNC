@@ -56,7 +56,12 @@ export const STRINGS = {
     programStop: 'M00 프로그램 정지: 시작을 누르면 계속합니다.',
     optionalStop: 'M01 옵셔널 스톱: 시작을 누르면 계속합니다.',
     end: '프로그램이 끝났습니다.',
+    alarm: '충돌 알람으로 멈췄습니다.',
   },
+  alarmPause: (where: string, message: string): string =>
+    `충돌 알람 · ${where}: ${message} (시작을 누르면 계속 진행합니다)`,
+  collisionCount: (n: number): string => (n > 0 ? `충돌 ${n}건` : '충돌 없음'),
+  analyzing: '충돌 검사 중…',
   removedVolume: (mm3: number): string => `제거 부피 ${Math.round(mm3).toLocaleString('ko-KR')} mm³`,
   missingTools: (tools: readonly number[]): string =>
     `공구 목록에 없는 공구: ${tools.map((t) => `T${String(t).padStart(2, '0')}`).join(', ')} (깎지 않음)`,

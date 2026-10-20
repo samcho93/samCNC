@@ -17,4 +17,6 @@ export const THEME = {
   toolFlute: 0xe8c45a,
   toolShank: 0xc9ced3,
   holder: 0x5b636b,
+  /** 충돌 위치 표시 */
+  collision: 0xff2a2a,
 } as const;

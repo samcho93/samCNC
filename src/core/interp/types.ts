@@ -24,6 +24,8 @@ export interface MachineSetup {
   blockDelete: boolean;
   /** 프로그램 시작 시 기계 위치 (기본: 기계 원점) */
   startMachinePosition: Vec3;
+  /** 축 이송 범위 (기계 좌표, 게이지 라인 기준) */
+  travel: { min: Vec3; max: Vec3 };
 }
 
 export function defaultSetup(): MachineSetup {
@@ -36,6 +38,8 @@ export function defaultSetup(): MachineSetup {
     peckClearanceMm: 0.5,
     blockDelete: false,
     startMachinePosition: zero(),
+    // 범용 소형 머시닝센터 수준: 기계 원점이 각 축 + 끝, X 600 / Y 450 / Z 500 이송
+    travel: { min: { x: -600, y: -450, z: -500 }, max: zero() },
   };
 }
 

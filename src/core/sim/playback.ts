@@ -21,15 +21,19 @@ export interface PlaybackOptions {
   singleBlock: boolean;
   /** 옵셔널 스톱 스위치 (M01 에서 정지) */
   optionalStop: boolean;
+  /** 충돌 등 알람 시각 [s] (오름차순). 그 시각에 멈춘다 */
+  alarms?: readonly number[];
 }
 
-export type PauseReason = 'singleBlock' | 'programStop' | 'optionalStop' | 'end';
+export type PauseReason = 'singleBlock' | 'programStop' | 'optionalStop' | 'end' | 'alarm';
 
 export interface PausePoint {
   time: number;
   reason: PauseReason;
   /** 정지를 일으킨 항목 */
   itemIndex: number;
+  /** reason 이 alarm 일 때 alarms 배열의 인덱스 */
+  alarmIndex?: number;
 }
 
 /** 이동 인덱스와 그 안의 진행 비율 (시뮬레이터 cutTo 인자) */
@@ -91,6 +95,14 @@ export function machinePositionAt(pb: Playback, t: number): Vec3 | undefined {
   return polylineUpTo(tessellateMotion(m), fraction).at(-1);
 }
 
+/** 이동 index 의 비율 fraction 지점의 시각 [s] */
+export function motionTime(pb: Playback, motionIndex: number, fraction: number): number {
+  const m = pb.motions[motionIndex];
+  if (!m) return pb.total;
+  const k = pb.items.indexOf(m);
+  return (pb.starts[k] ?? 0) + m.timeSec * Math.min(1, Math.max(0, fraction));
+}
+
 /** 시간 t 에 실행 중인 항목의 블록 인덱스 */
 export function blockAt(pb: Playback, t: number): number | undefined {
   const k = itemAt(pb, Math.min(t, pb.total));
@@ -102,6 +114,17 @@ export function blockAt(pb: Playback, t: number): number | undefined {
  * - M00: 항상 정지, M01: 옵셔널 스톱일 때, 싱글 블록: 블록이 끝날 때마다, 프로그램 끝
  */
 export function nextPause(pb: Playback, from: number, to: number, opts: PlaybackOptions): PausePoint | undefined {
+  const regular = nextRegularPause(pb, from, to, opts);
+  const alarms = opts.alarms ?? [];
+  const a = alarms.findIndex((t) => t > from && t <= to);
+  const alarmTime = alarms[a];
+  if (a >= 0 && alarmTime !== undefined && (!regular || alarmTime <= regular.time)) {
+    return { time: alarmTime, reason: 'alarm', itemIndex: Math.max(0, itemAt(pb, alarmTime)), alarmIndex: a };
+  }
+  return regular;
+}
+
+function nextRegularPause(pb: Playback, from: number, to: number, opts: PlaybackOptions): PausePoint | undefined {
   const n = pb.items.length;
   for (let k = Math.max(0, itemAt(pb, from)); k < n; k++) {
     const item = pb.items[k];

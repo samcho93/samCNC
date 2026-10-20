@@ -8,9 +8,10 @@
 import { polylineUpTo, tessellateMotion } from '../../interp/tessellate';
 import type { MachineSetup, Motion, WorkOffsetName } from '../../interp/types';
 import type { Vec3 } from '../../types';
-import { cutPolyline } from './cutter';
+import type { Collision, CollisionKind } from '../collision/types';
+import { cutPolyline, type ContactPoint, type CutTool } from './cutter';
 import { createHeightMap, unionRect, type DirtyRect, type HeightMap } from './heightmap';
-import { toolProfile, type ToolDef, type ToolProfile, type ToolTable } from './tool';
+import { holderOf, toolProfile, type ToolDef, type ToolTable } from './tool';
 
 /** 기본 격자 해상도 [mm] (CLAUDE.md 8장) */
 export const DEFAULT_CELL_SIZE_MM = 0.25;
@@ -47,6 +48,10 @@ export interface SimSummary {
   contacts: MotionContact[];
   /** 공구 목록에 없는 공구 번호 (그 이동은 깎지 않음) */
   missingTools: number[];
+  /** 공구 번호 → 그 공구를 처음 쓴 이동 (missingTools 진단 위치) */
+  missingToolMotions: Record<number, number>;
+  /** 소재 충돌 (급속·생크·홀더·주축 정지). 이동 순서 */
+  collisions: Collision[];
 }
 
 export interface SimCursor {
@@ -58,9 +63,11 @@ export class MillSimulator {
   readonly map: HeightMap;
   private cursor: SimCursor = { index: 0, fraction: 0 };
   private readonly polylines = new Map<number, Vec3[]>();
-  private readonly profiles = new Map<number, ToolProfile>();
+  private readonly cutTools = new Map<number, CutTool>();
   private readonly contacts = new Map<number, MotionContact>();
-  private readonly missingTools = new Set<number>();
+  private readonly missingTools = new Map<number, number>();
+  /** 이동마다 종류별 첫 충돌 */
+  private readonly collisions = new Map<string, Collision>();
   private removedVolume = 0;
 
   constructor(
@@ -113,7 +120,11 @@ export class MillSimulator {
         .filter((c) => c.removed > CONTACT_VOLUME_EPSILON)
         .sort((a, b) => a.motionIndex - b.motionIndex)
         .map((c) => ({ ...c })),
-      missingTools: [...this.missingTools].sort((a, b) => a - b),
+      missingTools: [...this.missingTools.keys()].sort((a, b) => a - b),
+      missingToolMotions: Object.fromEntries(this.missingTools),
+      collisions: [...this.collisions.values()]
+        .sort((a, b) => a.motionIndex - b.motionIndex || a.fraction - b.fraction)
+        .map((c) => ({ ...c, point: { ...c.point } })),
     };
   }
 
@@ -121,46 +132,81 @@ export class MillSimulator {
   private cutMotion(i: number, f: number): DirtyRect | undefined {
     const m = this.motions[i];
     if (!m) return undefined;
-    const tool = this.toolFor(m);
+    const tool = this.toolFor(m, i);
     if (!tool) return undefined;
     let pts = this.polylines.get(i);
     if (!pts) {
       pts = tessellateMotion(m, tool.def.length);
       this.polylines.set(i, pts);
     }
-    const path = f >= 1 ? pts : polylineUpTo(pts, f);
-    const { removed, dirty } = cutPolyline(this.map, path, tool.def.diameter / 2, tool.profile);
-    if (removed > 0) {
-      this.removedVolume += removed;
+    const partial = f < 1;
+    const path = partial ? polylineUpTo(pts, f) : pts;
+    const r = cutPolyline(this.map, path, tool.cut);
+    // 부분 경로 기준 비율 → 이동 전체 기준 비율
+    const scale = partial ? f : 1;
+
+    if (r.shankHit) this.recordCollision('shank', i, m, r.shankHit, scale);
+    if (r.holderHit) this.recordCollision('holder', i, m, r.holderHit, scale);
+    if (r.removed > 0) {
+      this.removedVolume += r.removed;
       const prev = this.contacts.get(i);
-      if (prev) prev.removed += removed;
+      if (prev) prev.removed += r.removed;
       else {
         this.contacts.set(i, {
           motionIndex: i,
           blockIndex: m.source.blockIndex,
           line: m.source.line,
-          removed,
+          removed: r.removed,
           rapid: m.kind === 'rapid',
           spindleOff: m.ctx.spindleDir === 'off',
           tool: m.ctx.tool,
         });
       }
+      if (r.firstRemoval) {
+        if (m.kind === 'rapid') this.recordCollision('rapid', i, m, r.firstRemoval, scale);
+        else if (m.ctx.spindleDir === 'off') this.recordCollision('spindleOff', i, m, r.firstRemoval, scale);
+      }
     }
-    return dirty;
+    return r.dirty;
   }
 
-  private toolFor(m: Motion): { def: ToolDef; profile: ToolProfile } | undefined {
+  private recordCollision(kind: CollisionKind, i: number, m: Motion, at: ContactPoint, scale: number): void {
+    const key = `${i}:${kind}`;
+    if (this.collisions.has(key)) return;
+    // 바로 앞 이동에서 이어지는 같은 생크·홀더 접촉(예: 부딪힌 뒤 빠져나오는 이동)은 같은 사고로 본다
+    if ((kind === 'shank' || kind === 'holder') && this.collisions.has(`${i - 1}:${kind}`)) return;
+    const c: Collision = {
+      kind,
+      motionIndex: i,
+      blockIndex: m.source.blockIndex,
+      line: m.source.line,
+      fraction: at.fraction * scale,
+      point: at.point,
+      tool: m.ctx.tool,
+    };
+    if (m.source.blockNumber !== undefined) c.blockNumber = m.source.blockNumber;
+    if (kind === 'rapid') c.descending = m.end.z < m.start.z - 1e-9;
+    this.collisions.set(key, c);
+  }
+
+  private toolFor(m: Motion, motionIndex: number): { def: ToolDef; cut: CutTool } | undefined {
     const n = m.ctx.tool;
     const def = this.sim.tools[n];
     if (!def) {
-      if (n !== 0) this.missingTools.add(n);
+      if (n !== 0 && !this.missingTools.has(n)) this.missingTools.set(n, motionIndex);
       return undefined;
     }
-    let profile = this.profiles.get(n);
-    if (!profile) {
-      profile = toolProfile(def);
-      this.profiles.set(n, profile);
+    let cut = this.cutTools.get(n);
+    if (!cut) {
+      cut = {
+        radius: def.diameter / 2,
+        profile: toolProfile(def),
+        fluteLength: Math.min(def.fluteLength, def.length),
+        length: def.length,
+        holderRadius: holderOf(def).diameter / 2,
+      };
+      this.cutTools.set(n, cut);
     }
-    return { def, profile };
+    return { def, cut };
   }
 }

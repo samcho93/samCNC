@@ -4,12 +4,9 @@
  */
 
 import * as THREE from 'three';
-import type { ToolDef } from '../core/sim/mill/tool';
+import { DEFAULT_HOLDER_DIAMETER_MM, DEFAULT_HOLDER_LENGTH_MM, holderOf, type ToolDef } from '../core/sim/mill/tool';
 import { THEME } from './theme';
 
-/** 범용 홀더 형상 [mm] (특정 제조사 형상이 아님) */
-const HOLDER_DIAMETER_MM = 40;
-const HOLDER_LENGTH_MM = 45;
 const RADIAL_SEGMENTS = 24;
 
 export class ToolModel {
@@ -21,7 +18,7 @@ export class ToolModel {
     if (tool === this.current) return;
     this.current = tool;
     this.disposeChildren();
-    this.object.add(this.holder());
+    this.object.add(this.holder(tool));
     if (tool) this.object.add(...this.cutter(tool));
   }
 
@@ -33,10 +30,13 @@ export class ToolModel {
     this.disposeChildren();
   }
 
-  private holder(): THREE.Mesh {
-    const g = new THREE.CylinderGeometry(HOLDER_DIAMETER_MM / 2, HOLDER_DIAMETER_MM / 2, HOLDER_LENGTH_MM, RADIAL_SEGMENTS);
+  private holder(tool: ToolDef | undefined): THREE.Mesh {
+    const { diameter, length } = tool
+      ? holderOf(tool)
+      : { diameter: DEFAULT_HOLDER_DIAMETER_MM, length: DEFAULT_HOLDER_LENGTH_MM };
+    const g = new THREE.CylinderGeometry(diameter / 2, diameter / 2, length, RADIAL_SEGMENTS);
     const m = upright(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: THEME.holder })));
-    m.position.z = HOLDER_LENGTH_MM / 2;
+    m.position.z = length / 2;
     return m;
   }
 
