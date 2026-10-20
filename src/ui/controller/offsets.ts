@@ -147,7 +147,7 @@ export class OffsetTables {
 }
 
 /** 입력 줄: [입력칸] [입력] [측정] + 안내 */
-function inputForm(hint: string, onSubmit: (raw: string, measure: boolean, say: (msg: string) => void) => void): HTMLElement {
+export function inputForm(hint: string, onSubmit: (raw: string, measure: boolean, say: (msg: string) => void) => void): HTMLElement {
   const form = h('div', 'ctl-input');
   const input = h('input', 'ctl-input-field');
   input.type = 'text';

@@ -8,13 +8,14 @@ import { checkProgram, type CheckResult } from '../core/check';
 import type { ParseResult } from '../core/gcode/ast';
 import { interpret, type MachineSetup, type Motion, type TimelineItem } from '../core/interp';
 import { checkLatheProgram } from '../core/lathe/check';
-import { demoLatheSetup, demoLatheSimSetup } from '../core/lathe/demo';
 import { interpretLathe } from '../core/lathe/interp';
 import { latheReportOptions } from '../core/lathe/pipeline';
+import type { LatheSimSetup } from '../core/lathe/types';
 import type { ReportOptions } from '../core/sim/collision/report';
 import type { ToolTable } from '../core/sim/mill/tool';
 import type { Diagnostic, Vec3 } from '../core/types';
 import type { ConfigStore } from './config';
+import type { LatheConfigStore } from './latheConfig';
 import { latheVisuals, millVisuals, type MachineVisuals } from './visuals';
 
 export type MachineKind = 'mill' | 'lathe';
@@ -38,8 +39,6 @@ export interface MachineProfile {
   workOrigin: Vec3;
   programKey: string;
   defaultSampleId: string;
-  /** 가상 컨트롤러 화면이 있는지 */
-  hasController: boolean;
   /**
    * 경로 표시용 이동. 머시닝센터는 그대로(프로그램한 공구 끝).
    * 선반은 실제 공구 벡터를 빼서 실제 공구 끝이 지나는 곳에 그린다 — 소재와 같은 좌표계라
@@ -64,15 +63,13 @@ export function millProfile(store: ConfigStore): MachineProfile {
     workOrigin: setup.workOffsets.G54,
     programKey: 'vcnc.editor.program',
     defaultSampleId: DEFAULT_SAMPLE_IDS.mill,
-    hasController: true,
     displayMotions: (m) => m,
   };
 }
 
-/** 선반: 아직 가상 컨트롤러가 없어 보정 표는 시연용 고정값을 쓴다 */
-export function latheProfile(): MachineProfile {
-  const setup = demoLatheSetup();
-  const sim = demoLatheSimSetup();
+/** 선반: 보정 표는 선반 가상 컨트롤러와 공유한다 (학생이 측정한 값으로 모의 가공) */
+export function latheProfile(store: LatheConfigStore): MachineProfile {
+  const { setup, sim } = store.config;
   return {
     kind: 'lathe',
     check: checkLatheProgram,
@@ -87,13 +84,16 @@ export function latheProfile(): MachineProfile {
     workOrigin: sim.stockOrigin,
     programKey: 'vcnc.editor.program.lathe',
     defaultSampleId: DEFAULT_SAMPLE_IDS.lathe,
-    hasController: false,
-    displayMotions: (motions) =>
-      motions.map((m) => {
-        const t = sim.tools[m.ctx.tool];
-        return { ...m, ctx: { ...m.ctx, tipOffset: { x: (t?.offsetX ?? 0) / 2, y: 0, z: t?.offsetZ ?? 0 } } };
-      }),
+    displayMotions: (motions) => latheDisplayMotions(sim, motions),
   };
+}
+
+/** 선반 경로 표시: 실제 공구 벡터를 빼서 실제 공구 끝이 지나는 곳에 그린다 */
+export function latheDisplayMotions(sim: LatheSimSetup, motions: Motion[]): Motion[] {
+  return motions.map((m) => {
+    const t = sim.tools[m.ctx.tool];
+    return { ...m, ctx: { ...m.ctx, tipOffset: { x: (t?.offsetX ?? 0) / 2, y: 0, z: t?.offsetZ ?? 0 } } };
+  });
 }
 
 export function loadMachineKind(): MachineKind {

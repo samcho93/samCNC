@@ -24,7 +24,7 @@ import { targetOf } from './target';
 import { runG70, runG73, runRough, type CycleCtx } from './roughRun';
 import { runG75, runG76 } from './threadRun';
 import { applyNoseComp } from './nose';
-import { cloneLatheState, compFor, initialLatheState, LatheEmitter, spindleRpmAt, toProgramL, type LatheState } from './state';
+import { cloneLatheState, compFor, initialLatheState, LatheEmitter, spindleRpmAt, toolOffsetVector, toProgramL, type LatheState } from './state';
 import { defaultLatheSetup, type LatheSetup } from './types';
 
 export { TIP_VECTORS, tipVector } from './nose';
@@ -36,6 +36,7 @@ export {
   LatheEmitter,
   spindleRpmAt,
   toMachineL,
+  toolOffsetVector,
   toProgramL,
   type LatheState,
 } from './state';
@@ -187,13 +188,10 @@ function executeLatheBlock(s: LatheState, setup: LatheSetup, em: LatheEmitter, v
 
 /** 보정 번호의 형상 + 마모 (x 직경값 → 반경) */
 function toolOffsetVec(setup: LatheSetup, n: number, em: LatheEmitter): Vec3 {
-  if (n === 0) return vec(0, 0, 0);
-  const o = setup.toolOffsets[n];
-  if (!o) {
-    em.report(InterpCode.OffsetNumberUndefined, { letter: 'T', number: `${n} (보정)` });
-    return vec(0, 0, 0);
-  }
-  return vec((o.x + o.wearX) / 2, 0, o.z + o.wearZ);
+  const v = toolOffsetVector(setup, n);
+  if (v) return v;
+  em.report(InterpCode.OffsetNumberUndefined, { letter: 'T', number: `${n} (보정)` });
+  return vec(0, 0, 0);
 }
 
 const hasAxis = (v: BlockView): boolean => ['X', 'U', 'Z', 'W'].some((l) => v.get(l) !== undefined);

@@ -1,39 +1,38 @@
 /**
- * 가상 컨트롤러 화면: 표시 화면 + 3D 기계 보기 + 조작반.
+ * 가상 컨트롤러 화면: 표시 화면 + 3D 기계 보기 + 조작반 (머시닝센터·선반 공통, 기계별 차이는 ControllerSpec).
  * 컨트롤러가 실행한 이동은 이 화면 전용 절삭 시뮬레이션 워커로 실시간 전달된다.
  */
 
-import { Controller } from '../../core/controller/controller';
 import type { ControllerAlarm, MotionSink } from '../../core/controller/types';
-import { initialInterpState, interpret, isMotion, type Motion } from '../../core/interp';
-import { collisionDiagnostic } from '../../core/sim/collision/report';
+import type { Motion } from '../../core/interp';
 import { CollisionMarkers } from '../../render/CollisionMarkers';
-import { PathViewer } from '../../render/PathViewer';
-import { StockMesh } from '../../render/StockMesh';
-import { ToolModel } from '../../render/ToolModel';
-import { POWER_ON_POSITION, type ConfigStore } from '../config';
+import { PathViewer, type ViewDirection } from '../../render/PathViewer';
 import { button, h, text } from '../dom';
 import { SimClient } from '../simClient';
 import { CTRL, STRINGS } from '../strings';
+import type { StockVisual } from '../visuals';
 import { ControllerDisplay } from './display';
 import { OperatorPanel } from './panel';
+import type { AnyController, ControllerSpec } from './spec';
 
 /** 한 프레임 최대 진행 시간 [s] (탭 전환 후 크게 건너뛰지 않게) */
 const MAX_FRAME_DT_S = 0.1;
 /** 시뮬레이션 시간 배율 선택지 */
 const TIME_SCALES = [1, 2, 5, 10, 20] as const;
-/** 격자를 소재 바닥보다 이만큼 아래에 둔다 [mm] */
-const GRID_BELOW_STOCK_MM = 0.5;
+/** 표시용 반올림 자릿수 */
+const TOUCH_DIGITS = 3;
+/** 이보다 가까우면 거리 표시를 강조한다 [mm] */
+const TOUCH_NEAR_MM = 1;
 
 export class ControllerScreen {
-  private readonly controller: Controller;
+  private readonly spec: ControllerSpec;
+  private readonly controller: AnyController;
   private readonly display: ControllerDisplay;
   private readonly panel: OperatorPanel;
   private readonly viewer: PathViewer | undefined;
   private readonly sim = new SimClient();
-  private readonly tool = new ToolModel();
   private readonly markers = new CollisionMarkers();
-  private stock: StockMesh | undefined;
+  private stock: StockVisual | undefined;
   private seenCollisions = 0;
   private collisionPoints: Motion['end'][] = [];
   private visible = false;
@@ -42,25 +41,22 @@ export class ControllerScreen {
   private lastMachine = '';
   private programSource = '';
 
-  constructor(
-    host: HTMLElement,
-    private readonly store: ConfigStore,
-  ) {
+  constructor(host: HTMLElement, makeSpec: (sink: MotionSink) => ControllerSpec) {
     const sink: MotionSink = {
       append: (m) => this.sim.append(m),
       cutTo: (i, f) => this.sim.cutTo(i, f),
       skipTo: (i) => this.sim.skipTo(i),
     };
-    this.controller = new Controller({
-      setup: store.config.setup,
-      tools: store.config.sim.tools,
-      powerOnPosition: POWER_ON_POSITION,
-      sink,
-    });
+    this.spec = makeSpec(sink);
+    const spec = this.spec;
+    this.controller = spec.controller;
     this.controller.lockstep = true;
 
-    this.display = new ControllerDisplay(this.controller, store, () => this.touchDistance());
-    this.panel = new OperatorPanel(this.controller);
+    this.display = new ControllerDisplay(this.controller, spec.offsets(), {
+      xDiameter: spec.xDiameter,
+      touch: () => this.touchText(),
+    });
+    this.panel = new OperatorPanel(this.controller, spec.refAllLabel);
 
     const center = h('section', 'panel ctl-view');
     const viewHost = h('div', 'view-host');
@@ -70,20 +66,37 @@ export class ControllerScreen {
 
     try {
       this.viewer = new PathViewer(viewHost);
-      this.viewer.add(this.tool.object);
+      this.viewer.setLatheMode(spec.lathe);
+      if (spec.lathe) this.viewer.setWorkOrigin(spec.workOrigin.x, spec.workOrigin.y, spec.workOrigin.z);
+      this.viewer.add(spec.visuals.toolObject);
       this.viewer.add(this.markers.object);
       this.viewer.onPick = () => undefined;
     } catch {
       viewHost.append(text('p', STRINGS.webglUnavailable, 'hint'));
     }
-    toolbar.append(
-      button(STRINGS.viewIso, () => this.viewer?.setView('iso')),
-      button(STRINGS.viewTop, () => this.viewer?.setView('top')),
-      button(STRINGS.viewFront, () => this.viewer?.setView('front')),
-      button(STRINGS.viewFit, () => this.viewer?.fit()),
-      button(CTRL.newStock, () => this.newStock()),
-      this.timeScaleSelect(),
-    );
+    const views: [ViewDirection, string][] = spec.lathe
+      ? [
+          ['front', STRINGS.viewLatheFront],
+          ['iso', STRINGS.viewIso],
+          ['top', STRINGS.viewTop],
+        ]
+      : [
+          ['iso', STRINGS.viewIso],
+          ['top', STRINGS.viewTop],
+          ['front', STRINGS.viewFront],
+        ];
+    for (const [dir, label] of views) toolbar.append(button(label, () => this.viewer?.setView(dir)));
+    toolbar.append(button(STRINGS.viewFit, () => this.viewer?.fit()));
+    if (spec.lathe) {
+      let section = false;
+      const sectionBtn = button(STRINGS.viewSection, () => {
+        section = !section;
+        sectionBtn.classList.toggle('active', section);
+        this.viewer?.setSection(section);
+      });
+      toolbar.append(sectionBtn);
+    }
+    toolbar.append(button(CTRL.newStock, () => this.newStock()), this.timeScaleSelect());
 
     this.sim.onReady = (grid, heights) => {
       if (this.stock) {
@@ -91,11 +104,13 @@ export class ControllerScreen {
         this.stock.dispose();
       }
       const first = !this.stock;
-      this.stock = new StockMesh(grid, heights);
-      this.viewer?.add(this.stock.object);
-      this.viewer?.setFocusObject(this.stock.object);
-      this.viewer?.setGridZ(grid.bottom - GRID_BELOW_STOCK_MM);
-      if (first) this.viewer?.fit();
+      this.stock = spec.visuals.createStock(grid, heights);
+      if (this.viewer) {
+        this.viewer.add(this.stock.object);
+        this.viewer.setFocusObject(this.stock.object);
+        spec.visuals.onStockReady(this.viewer, grid);
+        if (first) this.viewer.fit();
+      }
     };
     this.sim.onPatch = (rect, data) => {
       this.stock?.applyPatch(rect, data);
@@ -106,7 +121,7 @@ export class ControllerScreen {
       const fresh = summary.collisions.slice(this.seenCollisions);
       this.seenCollisions = summary.collisions.length;
       for (const c of fresh) {
-        const d = collisionDiagnostic(c, store.config.sim.tools);
+        const d = spec.collisionAlarm(c);
         const alarm: ControllerAlarm = { code: d.code, message: d.message };
         if (d.hint) alarm.hint = d.hint;
         if (c.line > 0) alarm.line = c.line;
@@ -119,7 +134,7 @@ export class ControllerScreen {
     this.startSimulation();
 
     // 보정값이 바뀌면 프로그램 경로 미리보기도 다시
-    store.onChange(() => this.refreshPath());
+    spec.onTablesChange(() => this.refreshPath());
   }
 
   /** NC 에디터의 프로그램을 컨트롤러 메모리로 */
@@ -153,8 +168,7 @@ export class ControllerScreen {
     const key = `${m.x},${m.y},${m.z},${c.state.tool}`;
     if (key !== this.lastMachine) {
       this.lastMachine = key;
-      this.tool.setTool(this.store.config.sim.tools[c.state.tool]);
-      this.tool.setPosition(m.x, m.y, m.z);
+      this.spec.visuals.placeTool(c.state.tool, m);
       this.viewer?.requestRender();
     }
     if (c.version !== this.lastVersion) {
@@ -171,9 +185,7 @@ export class ControllerScreen {
   private refreshPath(): void {
     const prog = this.controller.program;
     if (!prog || !this.viewer) return;
-    const setup = this.store.config.setup;
-    const run = interpret(prog.parse, setup, initialInterpState(setup));
-    this.viewer.setMotions(run.timeline.filter(isMotion));
+    this.viewer.setMotions(this.spec.preview(prog));
   }
 
   private timeScaleSelect(): HTMLElement {
@@ -195,7 +207,7 @@ export class ControllerScreen {
     this.seenCollisions = 0;
     this.collisionPoints = [];
     this.markers.setPoints([]);
-    this.sim.init([], { kind: 'mill', machine: this.store.config.setup, sim: this.store.config.sim });
+    this.sim.init([], this.spec.visuals.config());
   }
 
   private newStock(): void {
@@ -203,13 +215,15 @@ export class ControllerScreen {
     this.startSimulation();
   }
 
-  /** 실제 공구 끝(게이지 라인 − 실제 공구 길이)과 그 아래 소재 윗면 사이 거리 */
-  private touchDistance(): number | undefined {
+  /** 실제 공구 끝과 소재 사이 거리 문구 (선반 X 는 직경값) */
+  private touchText(): { text: string; near: boolean } {
     const c = this.controller;
-    const t = this.store.config.sim.tools[c.state.tool];
-    if (!this.stock) return undefined;
-    const tipZ = c.state.machine.z - (t?.length ?? 0);
-    const top = this.stock.maxHeightUnder(c.state.machine.x, c.state.machine.y, (t?.diameter ?? 0) / 2);
-    return top === undefined ? undefined : tipZ - top;
+    const gaps = this.stock?.touch(c.state.tool, c.state.machine) ?? [];
+    const label = this.spec.touchLabel;
+    if (gaps.length === 0) return { text: `${label}: ${this.spec.lathe ? CTRL.touchNoneLathe : CTRL.touchNone}`, near: false };
+    // 반올림 뒤 +0 으로 "-0.000" 표시를 없앤다
+    const fmt = (v: number): string => (Math.round(v * 10 ** TOUCH_DIGITS) / 10 ** TOUCH_DIGITS + 0).toFixed(TOUCH_DIGITS);
+    const parts = gaps.map((g) => (this.spec.lathe ? `${CTRL.touchAxisLathe[g.axis]} ${fmt(g.gap)}` : fmt(g.gap)));
+    return { text: `${label}: ${parts.join(' · ')} mm`, near: gaps.some((g) => g.gap < TOUCH_NEAR_MM) };
   }
 }

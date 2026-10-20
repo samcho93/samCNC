@@ -112,6 +112,13 @@ function offsetOf(s: LatheState, setup: LatheSetup): Vec3 {
   return vec(w.x / 2 + s.shift.x + s.toolOffset.x, 0, w.z + s.shift.z + s.toolOffset.z);
 }
 
+/** 보정 번호의 형상 + 마모 벡터 (x 직경값 → 반경). 0 번은 보정 없음, 없는 번호는 undefined */
+export function toolOffsetVector(setup: LatheSetup, n: number): Vec3 | undefined {
+  if (n === 0) return vec(0, 0, 0);
+  const o = setup.toolOffsets[n];
+  return o ? vec((o.x + o.wearX) / 2, 0, o.z + o.wearZ) : undefined;
+}
+
 export function toMachineL(s: LatheState, setup: LatheSetup, p: Vec3): Vec3 {
   const o = offsetOf(s, setup);
   return vec(p.x + o.x, 0, p.z + o.z);

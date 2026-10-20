@@ -1,14 +1,18 @@
 /** 컨트롤러 좌표 표시 계산 (순수 함수) */
 
-import type { InterpState } from '../interp/state';
 import { motionCursorAt, type Playback } from '../sim/playback';
 import type { Vec3 } from '../types';
+
+/** 표시 계산에 필요한 상태 (머시닝센터·선반 공통) */
+interface PositionState {
+  programmed: Vec3;
+}
 
 /** 실행 중인 작업을 표시 계산에 필요한 만큼만 본 것 */
 export interface JobView {
   pb: Playback;
   t: number;
-  startState: InterpState;
+  startState: PositionState;
 }
 
 const lerp = (a: Vec3, b: Vec3, f: number): Vec3 => ({
@@ -21,7 +25,7 @@ const lerp = (a: Vec3, b: Vec3, f: number): Vec3 => ({
  * 절대 좌표 (프로그램 좌표). 실행 중에는 이동 끝점의 프로그램 좌표를 비율로 보간한다
  * (원호 중간은 직선 보간이라 근사값).
  */
-export function absoluteOf(job: JobView | undefined, state: InterpState): Vec3 {
+export function absoluteOf(job: JobView | undefined, state: PositionState): Vec3 {
   if (!job) return { ...state.programmed };
   const { index, fraction } = motionCursorAt(job.pb, job.t);
   const motions = job.pb.motions;
@@ -32,7 +36,7 @@ export function absoluteOf(job: JobView | undefined, state: InterpState): Vec3 {
 }
 
 /** 남은 이동량 (프로그램 좌표) */
-export function distanceToGoOf(job: JobView | undefined, state: InterpState): Vec3 {
+export function distanceToGoOf(job: JobView | undefined, state: PositionState): Vec3 {
   if (!job) return { x: 0, y: 0, z: 0 };
   const cur = job.pb.motions[motionCursorAt(job.pb, job.t).index];
   if (!cur) return { x: 0, y: 0, z: 0 };

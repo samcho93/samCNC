@@ -3,9 +3,7 @@
  * 스위치, 오버라이드, 조그, 핸들, 수동 주축, 원점 복귀, MDI 입력.
  */
 
-import type { Controller } from '../../core/controller/controller';
 import {
-  AXIS_KEYS,
   FEED_OVERRIDE_MAX,
   FEED_OVERRIDE_STEP,
   HANDLE_INCREMENTS,
@@ -19,6 +17,7 @@ import {
 } from '../../core/controller/types';
 import { button, h, setText, text } from '../dom';
 import { CTRL } from '../strings';
+import type { AnyController } from './spec';
 
 const MODES: readonly ControllerMode[] = ['edit', 'auto', 'mdi', 'jog', 'handle', 'ref'];
 const SWITCHES: readonly (keyof Switches)[] = ['singleBlock', 'dryRun', 'optionalStop', 'blockDelete'];
@@ -43,7 +42,12 @@ export class OperatorPanel {
   readonly mdiInput = h('textarea', 'op-mdi');
   private wheelAccum = 0;
 
-  constructor(private readonly c: Controller) {
+  /** @param refAllLabel 전체 원점 복귀 버튼 문구 (축 순서가 기계마다 다르다) */
+  constructor(
+    private readonly c: AnyController,
+    refAllLabel: string,
+  ) {
+    const axes = c.kernel.axes;
     // 모드
     const modes = group(CTRL.modeGroup, 'op-modes');
     for (const m of MODES) {
@@ -101,7 +105,7 @@ export class OperatorPanel {
     // 조그 (REF 모드에서는 + 버튼이 그 축의 원점 복귀)
     const jog = group(CTRL.jogGroup, 'op-jog');
     const grid = h('div', 'op-jog-grid');
-    for (const axis of AXIS_KEYS) {
+    for (const axis of axes) {
       for (const dir of [-1, 1] as const) {
         const b = button(`${axis.toUpperCase()}${dir > 0 ? '+' : '−'}`, () => undefined, 'op-key op-jog-key');
         b.addEventListener('pointerdown', (e) => {
@@ -124,7 +128,7 @@ export class OperatorPanel {
     // 핸들
     const handle = group(CTRL.handleGroup, 'op-handle');
     const axisRow = row(CTRL.handleAxis);
-    for (const axis of AXIS_KEYS) {
+    for (const axis of axes) {
       const b = button(axis.toUpperCase(), () => {
         this.c.handleAxis = axis;
         this.c.version++;
@@ -175,12 +179,12 @@ export class OperatorPanel {
     // 원점 복귀
     const ref = group(CTRL.refGroup, 'op-ref');
     const lamps = h('div', 'op-lamps');
-    for (const axis of AXIS_KEYS) {
+    for (const axis of axes) {
       const lamp = text('span', CTRL.homedLamp(axis.toUpperCase()), 'op-lamp');
       this.homedLamps.set(axis, lamp);
       lamps.append(lamp);
     }
-    ref.body.append(button(CTRL.refAll, () => this.c.referenceReturn(), 'op-key'), lamps, text('p', CTRL.refHint, 'op-hint'));
+    ref.body.append(button(refAllLabel, () => this.c.referenceReturn(), 'op-key'), lamps, text('p', CTRL.refHint, 'op-hint'));
 
     // MDI / 편집 안내
     const mdi = group(CTRL.mdiTitle, 'op-mdi-group');

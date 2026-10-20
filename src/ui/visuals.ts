@@ -15,10 +15,18 @@ import type { PathViewer } from '../render/PathViewer';
 import { StockMesh } from '../render/StockMesh';
 import { ToolModel } from '../render/ToolModel';
 
+/** 실제 공구 끝과 소재 사이 거리 (축 이름, 거리 [mm]). 선반 X 는 직경값 */
+export interface TouchGap {
+  axis: 'X' | 'Z';
+  gap: number;
+}
+
 export interface StockVisual {
   readonly object: Object3D;
   applyPatch(rect: DirtyRect, data: Float32Array): void;
   dispose(): void;
+  /** 공구 번호·기계 좌표에서 실제 공구 끝과 소재 사이 거리 (공구 보정 측정 도우미). 소재가 없는 방향은 빠진다 */
+  touch(tool: number, machine: Vec3): TouchGap[];
 }
 
 export interface MachineVisuals {
@@ -40,7 +48,20 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>):
   return {
     toolObject: tool.object,
     config,
-    createStock: (grid, heights) => new StockMesh(grid, heights),
+    createStock: (grid, heights) => {
+      const mesh = new StockMesh(grid, heights);
+      return {
+        object: mesh.object,
+        applyPatch: (rect, data) => mesh.applyPatch(rect, data),
+        dispose: () => mesh.dispose(),
+        touch: (n, m) => {
+          // 실제 공구 끝(게이지 라인 − 실제 공구 길이)과 그 아래 소재 윗면
+          const t = config().sim.tools[n];
+          const top = mesh.maxHeightUnder(m.x, m.y, (t?.diameter ?? 0) / 2);
+          return top === undefined ? [] : [{ axis: 'Z', gap: m.z - (t?.length ?? 0) - top }];
+        },
+      };
+    },
     placeTool: (n, m) => {
       const sim: SimSetup = config().sim;
       tool.setTool(sim.tools[n]);
@@ -57,14 +78,32 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
     config,
     createStock: (grid, heights) => {
       const sim: LatheSimSetup = config().sim;
-      return new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin);
+      const mesh = new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin);
+      return {
+        object: mesh.object,
+        applyPatch: (rect, data) => mesh.applyPatch(rect, data),
+        dispose: () => mesh.dispose(),
+        touch: (n, m) => {
+          const tip = latheTip(config().sim, n, m);
+          const g = mesh.gaps(tip.x - sim.stockOrigin.x, tip.z - sim.stockOrigin.z);
+          const out: TouchGap[] = [];
+          if (g.radial !== undefined) out.push({ axis: 'X', gap: 2 * g.radial });
+          if (g.axial !== undefined) out.push({ axis: 'Z', gap: g.axial });
+          return out;
+        },
+      };
     },
     placeTool: (n, m) => {
-      const def = config().sim.tools[n];
-      tool.setTool(def);
-      // 실제 가상 인선점 = 기계 좌표(터렛 기준점) − 실제 공구 벡터
-      tool.setPosition(m.x - (def?.offsetX ?? 0) / 2, 0, m.z - (def?.offsetZ ?? 0));
+      tool.setTool(config().sim.tools[n]);
+      const tip = latheTip(config().sim, n, m);
+      tool.setPosition(tip.x, 0, tip.z);
     },
     onStockReady: () => undefined,
   };
+}
+
+/** 실제 가상 인선점 = 기계 좌표(터렛 기준점) − 실제 공구 벡터 (x 반경) */
+function latheTip(sim: LatheSimSetup, n: number, m: Vec3): Vec3 {
+  const def = sim.tools[n];
+  return { x: m.x - (def?.offsetX ?? 0) / 2, y: 0, z: m.z - (def?.offsetZ ?? 0) };
 }

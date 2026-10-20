@@ -9,7 +9,11 @@
  */
 
 import { DEFAULT_LATHE_CELL_MM } from './sim/profile';
+import type { Vec3 } from '../types';
 import { defaultLatheSetup, type LatheOffset, type LatheSetup, type LatheSimSetup, type LatheToolDef } from './types';
+
+/** 전원 투입 위치 (원점 복귀 전, x 반경) */
+export const LATHE_POWER_ON_POSITION: Vec3 = { x: -40, y: 0, z: -80 };
 
 /** 공구 끝이 소재 기준점에 있을 때 공구 끝 기계 좌표 (x 반경) */
 const TIP_AT_ORIGIN = { x: -180, y: 0, z: -320 };

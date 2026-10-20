@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { latheGaps, type LatheGaps } from '../core/lathe/sim/gaps';
 import type { LatheStock } from '../core/lathe/types';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { GridInfo } from '../core/sim/protocol';
@@ -56,6 +57,11 @@ export class LatheStockMesh {
     for (const name of ['position', 'normal', 'color'] as const) {
       (geom.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
     }
+  }
+
+  /** 소재 좌표(끝면 Z0, 중심선 r0)의 공구 끝과 소재 사이 거리 */
+  gaps(r: number, z: number): LatheGaps {
+    return latheGaps(this.grid, this.heights, r, z);
   }
 
   dispose(): void {

@@ -11,7 +11,10 @@ import { checkTravel } from '../core/sim/collision/travel';
 import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
 import { ConfigStore } from './config';
+import type { MotionSink } from '../core/controller/types';
 import { ControllerScreen } from './controller/screen';
+import { latheSpec, millSpec, type ControllerSpec } from './controller/spec';
+import { LatheConfigStore } from './latheConfig';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
 import { SimClient } from './simClient';
@@ -25,7 +28,9 @@ const RECHECK_DELAY_MS = 400;
 export function mountApp(root: HTMLElement): void {
   const store = new ConfigStore();
   const kind = loadMachineKind();
-  const profile: MachineProfile = kind === 'lathe' ? latheProfile() : millProfile(store);
+  const latheStore = kind === 'lathe' ? new LatheConfigStore() : undefined;
+  const profile: MachineProfile = latheStore ? latheProfile(latheStore) : millProfile(store);
+  const makeSpec = (sink: MotionSink): ControllerSpec => (latheStore ? latheSpec(latheStore, sink) : millSpec(store, sink));
   root.innerHTML = '';
   root.className = 'app';
 
@@ -37,10 +42,6 @@ export function mountApp(root: HTMLElement): void {
   const tabs = h('nav', 'screen-tabs');
   const editorTab = button(STRINGS.screenEditor, () => showScreen('editor'));
   const controllerTab = button(STRINGS.screenController, () => showScreen('controller'));
-  if (!profile.hasController) {
-    controllerTab.disabled = true;
-    controllerTab.title = STRINGS.latheControllerLater;
-  }
   tabs.append(editorTab, controllerTab);
   // 기계 선택: 바꾸면 화면 전체를 그 기계용으로 다시 연다 (워커·3D 화면 정리)
   const machines = h('nav', 'screen-tabs machine-tabs');
@@ -111,7 +112,7 @@ export function mountApp(root: HTMLElement): void {
     controllerTab.classList.toggle('active', toController);
     if (toController) {
       // WebGL 화면은 처음 열 때 만든다
-      controllerScreen ??= new ControllerScreen(controllerHost, store);
+      controllerScreen ??= new ControllerScreen(controllerHost, makeSpec);
       controllerScreen.setProgram(editor.value);
       controllerScreen.show();
     } else {

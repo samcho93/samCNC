@@ -2,13 +2,11 @@
  * 컨트롤러 표시 화면 (자체 디자인): 위치 / 프로그램 / 작업 좌표계 / 공구 보정 / 공구 목록 탭.
  */
 
-import type { Controller } from '../../core/controller/controller';
-import { AXIS_KEYS, type AxisKey } from '../../core/controller/types';
+import type { AxisKey } from '../../core/controller/types';
 import type { Vec3 } from '../../core/types';
-import type { ConfigStore } from '../config';
 import { button, formatCoord, h, setText, text } from '../dom';
 import { CTRL } from '../strings';
-import { OffsetTables } from './offsets';
+import type { AnyController, OffsetPages } from './spec';
 
 type Tab = 'position' | 'program' | 'work' | 'tool' | 'toolList';
 const TABS: [Tab, string][] = [
@@ -19,12 +17,16 @@ const TABS: [Tab, string][] = [
   ['toolList', CTRL.tabToolList],
 ];
 
-/** 표시용 반올림 자릿수 */
-const TOUCH_DIGITS = 3;
-
 interface CoordBlock {
   root: HTMLElement;
-  cells: Record<AxisKey, HTMLElement>;
+  cells: Partial<Record<AxisKey, HTMLElement>>;
+}
+
+export interface DisplayOptions {
+  /** 좌표 표시의 X 를 직경값으로 (선반) */
+  xDiameter: boolean;
+  /** 공구 끝과 소재 사이 거리 표시 문구, 가까우면 near */
+  touch(): { text: string; near: boolean };
 }
 
 export class ControllerDisplay {
@@ -46,16 +48,14 @@ export class ControllerDisplay {
   private readonly programList = h('ol', 'ctl-program');
   private programLines: string[] = [];
   private lastHighlight = -1;
-  private readonly offsets: OffsetTables;
+  private readonly axes: readonly AxisKey[];
 
-  /**
-   * @param touchDistance 공구 끝과 그 아래 소재 윗면 사이 거리 (소재가 없으면 undefined)
-   */
   constructor(
-    private readonly c: Controller,
-    store: ConfigStore,
-    private readonly touchDistance: () => number | undefined,
+    private readonly c: AnyController,
+    private readonly offsets: OffsetPages,
+    private readonly opts: DisplayOptions,
   ) {
+    this.axes = c.kernel.axes;
     const bar = h('div', 'ctl-tabs');
     for (const [t, label] of TABS) {
       const b = button(label, () => this.showTab(t), 'ctl-tab');
@@ -67,12 +67,12 @@ export class ControllerDisplay {
 
     // 위치 탭
     const position = h('div', 'ctl-page');
-    this.abs = coordBlock(CTRL.absolute, 'ctl-coord-big');
-    this.rel = coordBlock(CTRL.relative);
-    this.mach = coordBlock(CTRL.machine);
-    this.dtg = coordBlock(CTRL.distanceToGo);
+    this.abs = coordBlock(CTRL.absolute, this.axes, 'ctl-coord-big');
+    this.rel = coordBlock(CTRL.relative, this.axes);
+    this.mach = coordBlock(CTRL.machine, this.axes);
+    this.dtg = coordBlock(CTRL.distanceToGo, this.axes);
     const relButtons = h('div', 'ctl-rel-buttons');
-    for (const a of AXIS_KEYS) relButtons.append(button(CTRL.relZero(a.toUpperCase()), () => this.c.setRelativeZero(a), 'btn btn-small'));
+    for (const a of this.axes) relButtons.append(button(CTRL.relZero(a.toUpperCase()), () => this.c.setRelativeZero(a), 'btn btn-small'));
     this.rel.root.append(relButtons);
     const small = h('div', 'ctl-coord-row');
     small.append(this.rel.root, this.mach.root, this.dtg.root);
@@ -82,7 +82,6 @@ export class ControllerDisplay {
     const program = h('div', 'ctl-page');
     program.append(this.programList);
 
-    this.offsets = new OffsetTables(c, store);
     this.pages.set('position', position);
     this.pages.set('program', program);
     this.pages.set('work', this.offsets.workPage);
@@ -118,20 +117,19 @@ export class ControllerDisplay {
     this.homedBanner.hidden = c.allHomed;
 
     if (this.tab === 'position') {
-      fill(this.abs, c.absolutePosition());
-      fill(this.rel, c.relativePosition());
-      fill(this.mach, c.state.machine);
-      fill(this.dtg, c.distanceToGo());
+      const dia = this.opts.xDiameter;
+      fill(this.abs, c.absolutePosition(), dia);
+      fill(this.rel, c.relativePosition(), dia);
+      fill(this.mach, c.state.machine, dia);
+      fill(this.dtg, c.distanceToGo(), dia);
       const l = c.liveContext();
       setText(
         this.live,
         `${CTRL.feedNow} ${Math.round(l.feed)} mm/min · ${CTRL.spindleNow} ${Math.round((l.spindleRpm * c.overrides.spindle) / 100)} rpm ${l.spindleDir.toUpperCase()} · ${CTRL.toolNow} T${String(l.tool).padStart(2, '0')}`,
       );
-      const d = this.touchDistance();
-      // 반올림 뒤 +0 으로 "-0.000" 표시를 없앤다
-      const shown = d === undefined ? undefined : Math.round(d * 10 ** TOUCH_DIGITS) / 10 ** TOUCH_DIGITS + 0;
-      setText(this.touch, shown === undefined ? `${CTRL.touchDistance}: ${CTRL.touchNone}` : `${CTRL.touchDistance}: ${shown.toFixed(TOUCH_DIGITS)} mm`);
-      this.touch.classList.toggle('ctl-touch-near', d !== undefined && d < 1);
+      const t = this.opts.touch();
+      setText(this.touch, t.text);
+      this.touch.classList.toggle('ctl-touch-near', t.near);
     }
 
     // 실행 중인 블록 (자동 운전만 프로그램 줄과 연결된다)
@@ -158,11 +156,11 @@ export class ControllerDisplay {
   }
 }
 
-function coordBlock(title: string, extra = ''): CoordBlock {
+function coordBlock(title: string, axes: readonly AxisKey[], extra = ''): CoordBlock {
   const root = h('div', `ctl-coord ${extra}`);
   root.append(text('div', title, 'ctl-coord-title'));
-  const cells = {} as Record<AxisKey, HTMLElement>;
-  for (const a of AXIS_KEYS) {
+  const cells: CoordBlock['cells'] = {};
+  for (const a of axes) {
     const r = h('div', 'ctl-coord-line');
     const v = text('span', '', 'ctl-coord-value');
     r.append(text('span', a.toUpperCase(), 'ctl-coord-axis'), v);
@@ -172,6 +170,9 @@ function coordBlock(title: string, extra = ''): CoordBlock {
   return { root, cells };
 }
 
-function fill(b: CoordBlock, v: Vec3): void {
-  for (const a of AXIS_KEYS) setText(b.cells[a], formatCoord(v[a]));
+/** 선반이면 X 는 직경값으로 (내부는 반경) */
+function fill(b: CoordBlock, v: Vec3, xDiameter: boolean): void {
+  for (const [a, cell] of Object.entries(b.cells) as [AxisKey, HTMLElement][]) {
+    setText(cell, formatCoord(a === 'x' && xDiameter ? 2 * v.x : v[a]));
+  }
 }
