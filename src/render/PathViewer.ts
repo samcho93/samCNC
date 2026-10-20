@@ -10,23 +10,19 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Motion } from '../core/interp/types';
 import { buildPathData, motionPolyline, motionsOfBlock, type PathData } from './pathData';
+import { disposeLines, latheBaseMatrix, latheFrontDirection, latheSectionNormal, makeLines } from './viewGeometry';
 import { THEME } from './theme';
 
 /** 클릭 판정 거리 [화면 px] */
 const PICK_RADIUS_PX = 6;
 /** 클릭과 드래그(화면 회전)를 구분하는 이동 거리 [px] */
 const CLICK_MOVE_TOLERANCE_PX = 4;
-/** 점선 길이 [mm] */
-const DASH_MM = 2;
-const GAP_MM = 1.5;
 /** 보는 곳에서 카메라까지 거리 (보이는 범위 배율): 맞춘 범위 밖의 앞쪽 물체는 잘린다 */
 const CAMERA_DISTANCE_FACTOR = 1.6;
 /** 화면 맞춤 여유 배율 */
 const FIT_MARGIN = 1.3;
 /** 환경 조명 흐림 정도 (금속 반사를 부드럽게) */
 const ENVIRONMENT_BLUR = 0.04;
-/** 선반 베드 경사각 [deg]: X 축(공구대 이동 방향)이 수직에서 뒤쪽으로 이만큼 기운다 (슬랜트 베드) */
-export const LATHE_SLANT_DEG = 45;
 /** 경로가 없을 때 기본으로 보여줄 크기 [mm] */
 const DEFAULT_VIEW_SIZE_MM = 100;
 
@@ -114,8 +110,8 @@ export class PathViewer {
   setMotions(motions: readonly Motion[]): void {
     this.motions = motions;
     this.data = buildPathData(motions);
-    disposeChildren(this.pathGroup);
-    disposeChildren(this.highlightGroup);
+    disposeLines(this.pathGroup);
+    disposeLines(this.highlightGroup);
 
     this.rapidLines = makeLines(this.data.rapid, true, THEME.rapid);
     this.cutLines = makeLines(this.data.cut, false, THEME.cut);
@@ -131,9 +127,8 @@ export class PathViewer {
     if (on === this.lathe) return;
     this.lathe = on;
     if (on) {
-      // 열 벡터 (슬랜트 각 θ): x_l → (0, sinθ, cosθ) 뒤로 기운 위쪽, y_l → (0, −cosθ, sinθ), z_l → 화면 x (행렬식 +1)
-      const { s, c } = slant();
-      this.baseMatrix.set(0, 0, 1, 0, s, -c, 0, 0, c, s, 0, 0, 0, 0, 0, 1);
+      // 슬랜트 평면 (viewGeometry.ts 참고)
+      this.baseMatrix.copy(latheBaseMatrix());
       this.grid.rotation.x = 0; // 격자를 선반 XZ 평면에
     } else {
       this.baseMatrix.identity();
@@ -189,9 +184,8 @@ export class PathViewer {
       plane.set(new THREE.Vector3(0, 1, 0), 0);
       return;
     }
-    const { s, c } = slant();
     const axis = this.contentToWorld(this.workOrigin.position);
-    plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, c, -s), axis);
+    plane.setFromNormalAndCoplanarPoint(latheSectionNormal(), axis);
   }
 
   get isLathe(): boolean {
@@ -248,7 +242,7 @@ export class PathViewer {
 
   /** 블록의 이동을 강조한다. undefined 면 강조 해제. */
   highlightBlock(blockIndex: number | undefined): void {
-    disposeChildren(this.highlightGroup);
+    disposeLines(this.highlightGroup);
     if (blockIndex !== undefined && this.data) {
       const pts: number[] = [];
       for (const i of motionsOfBlock(this.data, blockIndex)) {
@@ -315,12 +309,11 @@ export class PathViewer {
   }
 
   setView(view: ViewDirection): void {
-    const { s, c } = slant();
     const dirs: Record<ViewDirection, THREE.Vector3> = {
       iso: new THREE.Vector3(1, -1, 1),
       top: new THREE.Vector3(0, -0.0001, 1),
       // 선반 정면: 경사진 X-Z 평면에 수직으로 (X 가 화면 위, 치수가 그대로 보인다)
-      front: this.lathe ? new THREE.Vector3(0, -c, s) : new THREE.Vector3(0, -1, 0),
+      front: this.lathe ? latheFrontDirection() : new THREE.Vector3(0, -1, 0),
       right: new THREE.Vector3(1, 0, 0),
     };
     this.camera.position.copy(this.controls.target).add(dirs[view].normalize());
@@ -330,8 +323,8 @@ export class PathViewer {
   dispose(): void {
     this.resizeObserver.disconnect();
     this.controls.dispose();
-    disposeChildren(this.pathGroup);
-    disposeChildren(this.highlightGroup);
+    disposeLines(this.pathGroup);
+    disposeLines(this.highlightGroup);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -394,30 +387,4 @@ export class PathViewer {
     const blockIndex = this.data.motionBlock[motionIndex];
     if (blockIndex !== undefined) this.onPick(blockIndex);
   }
-}
-
-function makeLines(positions: Float32Array, dashed: boolean, color: number): THREE.LineSegments {
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = dashed
-    ? new THREE.LineDashedMaterial({ color, dashSize: DASH_MM, gapSize: GAP_MM })
-    : new THREE.LineBasicMaterial({ color });
-  const lines = new THREE.LineSegments(geom, material);
-  if (dashed) lines.computeLineDistances();
-  return lines;
-}
-
-function disposeChildren(group: THREE.Group): void {
-  for (const child of [...group.children]) {
-    group.remove(child);
-    if (child instanceof THREE.LineSegments) {
-      child.geometry.dispose();
-      (child.material as THREE.Material).dispose();
-    }
-  }
-}
-
-function slant(): { s: number; c: number } {
-  const t = (LATHE_SLANT_DEG * Math.PI) / 180;
-  return { s: Math.sin(t), c: Math.cos(t) };
 }
