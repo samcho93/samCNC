@@ -10,6 +10,8 @@ export const STRINGS = {
     `이동 ${moves}개 · 예상 시간 ${formatDuration(seconds)} (가감속 미포함)`,
 
   editorTitle: 'NC 프로그램',
+  samplePick: '예제 불러오기…',
+  sampleReplaceConfirm: '지금 에디터의 프로그램을 예제로 바꿉니다. 작성한 내용은 사라집니다. 계속할까요?',
   diagnosticsTitle: '검사 결과',
   noDiagnostics: '오류나 경고가 없습니다.',
   diagnosticLine: (line: number, blockNumber: number | undefined): string =>

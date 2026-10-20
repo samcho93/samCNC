@@ -1,0 +1,113 @@
+/**
+ * 샘플 프로그램 회귀 검사: 모든 샘플을 시연용 기계 설정으로 끝까지 분석해 기대 결과와 비교한다.
+ * (문법 검사 → 인터프리터 → 절삭 시뮬레이션 → 충돌 확인)
+ */
+
+import { describe, expect, it } from 'vitest';
+import { SAMPLES, sampleById } from '../src/assets/samples';
+import { demoMachineSetup, demoSimSetup } from '../src/core/demo';
+import { analyzeProgram } from '../src/core/pipeline';
+
+/** 테스트 속도를 위해 격자를 조금 키운다 */
+const TEST_CELL_MM = 0.5;
+
+function analyze(id: string) {
+  const sample = sampleById(id);
+  if (!sample) throw new Error(`sample ${id} not found`);
+  const sim = demoSimSetup();
+  sim.cellSize = TEST_CELL_MM;
+  return analyzeProgram(sample.source, demoMachineSetup(), sim);
+}
+
+const codes = (r: ReturnType<typeof analyze>): string[] => r.diagnostics.map((d) => d.code);
+
+describe('샘플 목록', () => {
+  it('id 가 겹치지 않고 모든 분류에 샘플이 있다', () => {
+    expect(new Set(SAMPLES.map((s) => s.id)).size).toBe(SAMPLES.length);
+    for (const cat of ['normal', 'error', 'crash'] as const) {
+      expect(SAMPLES.some((s) => s.category === cat)).toBe(true);
+    }
+  });
+
+  it('모든 샘플에 설명이 있다', () => {
+    expect(SAMPLES.every((s) => s.title.length > 0 && s.description.length > 0 && s.source.length > 0)).toBe(true);
+  });
+});
+
+describe('정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
+  const normal = SAMPLES.filter((s) => s.category === 'normal');
+  it.each(normal.map((s) => [s.id]))('%s', (id) => {
+    const r = analyze(id);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.interp.completed).toBe(true);
+    expect(r.sim.collisions).toEqual([]);
+    expect(r.travel).toEqual([]);
+    expect(r.sim.removedVolume).toBeGreaterThan(0);
+  });
+
+  it('03-rect-pocket: 포켓 부피 (30×20×5, 모서리 R5 제외)', () => {
+    const r = analyze('03-rect-pocket');
+    const expected = (30 * 20 - 4 * (25 - (Math.PI * 25) / 4)) * 5;
+    expect(Math.abs(r.sim.removedVolume - expected) / expected).toBeLessThan(0.04);
+  });
+
+  it('06-circle-pocket: 원형 포켓 부피 (지름 30 깊이 4)', () => {
+    const r = analyze('06-circle-pocket');
+    const expected = Math.PI * 15 * 15 * 4;
+    expect(Math.abs(r.sim.removedVolume - expected) / expected).toBeLessThan(0.04);
+  });
+
+  it('01-face-milling: 윗면 전체 1mm', () => {
+    const r = analyze('01-face-milling');
+    const expected = 90 * 70 * 1;
+    expect(Math.abs(r.sim.removedVolume - expected) / expected).toBeLessThan(0.02);
+  });
+});
+
+describe('오류 찾기 연습: 숨겨 둔 오류를 모두 찾는다', () => {
+  const cases: [string, string[]][] = [
+    ['11-syntax-errors', ['E-SYN-001', 'W-CHK-201', 'E-SYN-006', 'E-CHK-101']],
+    ['12-arc-errors', ['E-CHK-305', 'E-CHK-304', 'E-CHK-301']],
+    ['13-cycle-errors', ['E-CHK-401', 'E-CHK-501', 'W-CHK-507', 'E-CHK-403']],
+  ];
+  it.each(cases)('%s', (id, expected) => {
+    expect(codes(analyze(id))).toEqual(expect.arrayContaining(expected));
+  });
+
+  it('오류 연습 샘플의 진단은 모두 한국어 설명과 힌트가 있다', () => {
+    for (const [id] of cases) {
+      for (const d of analyze(id).diagnostics) {
+        expect(d.message.length).toBeGreaterThan(0);
+        expect(d.hint ?? '').not.toBe('');
+      }
+    }
+  });
+});
+
+describe('충돌·알람 연습: 문법은 맞고, 처음 충돌하는 블록을 정확히 짚는다', () => {
+  const cases: [string, string, number][] = [
+    ['21-rapid-crash', 'E-COL-001', 50],
+    ['22-rapid-sideways', 'E-COL-001', 70],
+    ['23-missing-g43', 'E-COL-001', 40],
+    ['24-travel-limit', 'E-COL-005', 50],
+  ];
+  it.each(cases)('%s → %s @ N%d', (id, code, blockNumber) => {
+    const r = analyze(id);
+    const staticErrors = r.diagnostics.filter((d) => d.severity === 'error' && !d.code.startsWith('E-COL'));
+    expect(staticErrors).toEqual([]);
+    const first = r.diagnostics.find((d) => d.code.startsWith('E-COL'));
+    expect(first).toMatchObject({ code, blockNumber });
+  });
+
+  it('21-rapid-crash: 내려가는 급속 → G01 로 들어가라는 힌트', () => {
+    expect(analyze('21-rapid-crash').diagnostics[0]?.hint).toContain('G01');
+  });
+
+  it('22-rapid-sideways: 옆으로 가는 급속 → Z축을 먼저 올리라는 힌트', () => {
+    expect(analyze('22-rapid-sideways').diagnostics[0]?.hint).toContain('Z축을 먼저');
+  });
+
+  it('23-missing-g43: 공구 길이만큼 깊이 들어가 생크도 닿는다', () => {
+    expect(codes(analyze('23-missing-g43'))).toContain('E-COL-002');
+  });
+});

@@ -1,5 +1,4 @@
-/** 처음 열었을 때 보여줄 연습용 샘플 프로그램 (자체 작성) */
-export const SAMPLE_PROGRAM = `%
+%
 O2001 (SAMPLE - CONTOUR AND DRILL)
 N10 G21 G17 G40 G49 G80 G90
 N20 T01 M06 (FLAT ENDMILL D10)
@@ -28,4 +27,3 @@ N240 G80 G00 Z50. M09
 N250 G91 G28 Z0. M05
 N260 M30
 %
-`;

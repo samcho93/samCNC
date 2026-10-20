@@ -116,6 +116,30 @@ body {
   border-color: var(--accent);
 }
 
+/* 예제 불러오기 */
+.sample-picker {
+  margin-bottom: 6px;
+}
+
+.sample-select {
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  max-width: 100%;
+}
+
+.sample-desc {
+  margin: 4px 0 0;
+  min-height: 0;
+}
+
+.sample-desc:empty {
+  display: none;
+}
+
 /* 에디터 */
 .editor-host {
   flex: 3;

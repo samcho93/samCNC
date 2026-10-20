@@ -5,7 +5,7 @@
 
 import { checkProgram, type CheckResult } from '../core/check';
 import { interpret, isMotion } from '../core/interp';
-import { CheckCode, InterpCode } from '../core/messages';
+import { mergeStaticDiagnostics } from '../core/pipeline';
 import { collisionDiagnostic, collisionDiagnostics } from '../core/sim/collision/report';
 import { checkTravel } from '../core/sim/collision/travel';
 import type { Diagnostic } from '../core/types';
@@ -15,7 +15,7 @@ import { ControllerScreen } from './controller/screen';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
 import { SimClient } from './simClient';
-import { SAMPLE_PROGRAM } from './sample';
+import { DEFAULT_SAMPLE_ID, SAMPLE_CATEGORIES, SAMPLES, sampleById, type SampleCategory } from '../assets/samples';
 import { STRINGS } from './strings';
 
 /** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
@@ -45,7 +45,12 @@ export function mountApp(root: HTMLElement): void {
   const editorHost = h('div', 'editor-host');
   const diagList = h('ul', 'diag-list');
   const summary = h('div', 'summary');
-  left.append(text('h2', STRINGS.editorTitle), editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
+  const samplePicker = buildSamplePicker((source) => {
+    editor.value = source;
+    saveProgram(source);
+    runProgram();
+  }, () => editor.value);
+  left.append(text('h2', STRINGS.editorTitle), samplePicker, editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
 
   // 오른쪽: 경로 뷰어
   const right = h('section', 'panel panel-right');
@@ -171,10 +176,7 @@ export function mountApp(root: HTMLElement): void {
   const runProgram = (): void => {
     result = checkProgram(editor.value);
     const run = interpret(result.parse, setup);
-    // 프로그램 끝 누락은 문법 검사(W-CHK-506)가 이미 알려 주면 실행 단계 경고(W-INT-005)는 생략한다
-    const endReported = result.diagnostics.some((d) => d.code === CheckCode.ProgramEndMissing);
-    const runDiags = run.diagnostics.filter((d) => !(endReported && d.code === InterpCode.ProgramEndNotReached));
-    baseDiags = [...result.diagnostics, ...runDiags];
+    baseDiags = mergeStaticDiagnostics(result, run);
     const motions = run.timeline.filter(isMotion);
     summaryBase = STRINGS.interpSummary(motions.length, run.totalTimeSec);
 
@@ -259,11 +261,47 @@ function buildInfoDialog(): HTMLDialogElement {
   return dialog;
 }
 
+function defaultProgram(): string {
+  return sampleById(DEFAULT_SAMPLE_ID)?.source ?? '';
+}
+
+/** 예제 불러오기: 분류별 목록 + 설명. 고친 내용이 있으면 바꾸기 전에 확인한다 */
+function buildSamplePicker(onLoad: (source: string) => void, current: () => string): HTMLElement {
+  const box = h('div', 'sample-picker');
+  const select = h('select', 'sample-select');
+  select.setAttribute('aria-label', STRINGS.samplePick);
+  const placeholder = text('option', STRINGS.samplePick);
+  placeholder.value = '';
+  select.append(placeholder);
+  for (const [cat, label] of Object.entries(SAMPLE_CATEGORIES) as [SampleCategory, string][]) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const s of SAMPLES.filter((x) => x.category === cat)) {
+      const o = text('option', s.title);
+      o.value = s.id;
+      group.append(o);
+    }
+    select.append(group);
+  }
+  const desc = text('p', '', 'hint sample-desc');
+  select.addEventListener('change', () => {
+    const s = sampleById(select.value);
+    select.value = '';
+    if (!s) return;
+    const isSample = SAMPLES.some((x) => x.source === current());
+    if (!isSample && current().trim() !== '' && !window.confirm(STRINGS.sampleReplaceConfirm)) return;
+    onLoad(s.source);
+    desc.textContent = `${s.title}: ${s.description}`;
+  });
+  box.append(select, desc);
+  return box;
+}
+
 function loadProgram(): string {
   try {
-    return localStorage.getItem(STORAGE_KEY) ?? SAMPLE_PROGRAM;
+    return localStorage.getItem(STORAGE_KEY) ?? defaultProgram();
   } catch {
-    return SAMPLE_PROGRAM;
+    return defaultProgram();
   }
 }
 
