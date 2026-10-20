@@ -10,6 +10,16 @@ import rectPocket from './03-rect-pocket.nc?raw';
 import drilling from './04-drilling.nc?raw';
 import rotation from './05-rotation-subprogram.nc?raw';
 import circlePocket from './06-circle-pocket.nc?raw';
+import aluminumHighSpeed from './07-aluminum-highspeed.nc?raw';
+import steelContour from './08-steel-contour.nc?raw';
+import stainlessDrill from './09-stainless-drill.nc?raw';
+import castIronFace from './10-cast-iron-face.nc?raw';
+import materialConditions from './14-material-conditions.nc?raw';
+import keywaySlot from './31-keyway-slot.nc?raw';
+import circleBoss from './32-circle-boss.nc?raw';
+import hexBoss from './33-hex-boss.nc?raw';
+import boltCircle from './34-bolt-circle.nc?raw';
+import engraving from './35-engraving.nc?raw';
 import syntaxErrors from './11-syntax-errors.nc?raw';
 import arcErrors from './12-arc-errors.nc?raw';
 import cycleErrors from './13-cycle-errors.nc?raw';
@@ -32,9 +42,20 @@ import latheG32Thread from './lathe/L09-g32-thread.nc?raw';
 import latheG72G32Errors from './lathe/L15-g72-g32-errors.nc?raw';
 import latheG73Pattern from './lathe/L10-g73-pattern.nc?raw';
 import latheG73Errors from './lathe/L16-g73-errors.nc?raw';
+import latheAluminum from './lathe/L17-aluminum-shaft.nc?raw';
+import latheStainless from './lathe/L18-stainless-shaft.nc?raw';
+import latheBrass from './lathe/L19-brass-part.nc?raw';
+import lathePom from './lathe/L20-pom-bushing.nc?raw';
+import latheMaterialConditions from './lathe/L23-material-conditions.nc?raw';
+import latheBallEnd from './lathe/L24-ball-end.nc?raw';
+import latheMultiGroove from './lathe/L25-multi-groove.nc?raw';
+import latheKnob from './lathe/L26-knob.nc?raw';
+import latheTaperPin from './lathe/L27-taper-pin.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
+
+import type { MaterialKey } from '../../core/materials';
 
 export type SampleCategory = 'normal' | 'error' | 'crash';
 export type SampleMachine = 'mill' | 'lathe';
@@ -48,6 +69,8 @@ export interface Sample {
   /** 무엇을 연습하는지 (정답을 미리 알려 주지 않는 정도로) */
   description: string;
   source: string;
+  /** 소재 (없으면 기계별 기본: 머시닝센터 알루미늄, 선반 S45C) */
+  material?: MaterialKey;
 }
 
 export const SAMPLE_CATEGORIES: Record<SampleCategory, string> = {
@@ -107,6 +130,82 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'mill',
+    id: '07-aluminum-highspeed',
+    category: 'normal',
+    material: 'AL6061',
+    title: '알루미늄 고속 포켓',
+    description: '알루미늄은 빠르게 깎을 수 있습니다: S8000 (Vc 251 m/min), F2400 (날당 0.075). 소재를 S45C 로 바꾸면 어떤 경고가 나올까요?',
+    source: aluminumHighSpeed,
+  },
+  {
+    machine: 'mill',
+    id: '08-steel-contour',
+    category: 'normal',
+    material: 'S45C',
+    title: '탄소강(S45C) 윤곽 + 드릴',
+    description: '탄소강은 알루미늄보다 느리게: 엔드밀 S3800 (Vc 119), 드릴 S1600 (Vc 30). 02 번 예제와 회전수·이송을 비교해 보세요.',
+    source: steelContour,
+  },
+  {
+    machine: 'mill',
+    id: '09-stainless-drill',
+    category: 'normal',
+    material: 'SUS304',
+    title: '스테인리스(SUS304) 윤곽 + 펙 드릴',
+    description: '스테인리스는 열이 잘 빠지지 않아 더 느리게, 드릴은 짧게 끊어서(Q2.) 칩을 뺍니다.',
+    source: stainlessDrill,
+  },
+  {
+    machine: 'mill',
+    id: '10-cast-iron-face',
+    category: 'normal',
+    material: 'FC250',
+    title: '회주철(FC250) 면 가공 (건식)',
+    description: '주철은 칩이 가루로 나와 보통 절삭유 없이 깎습니다(M08 없음). 날당 이송은 조금 크게 0.09.',
+    source: castIronFace,
+  },
+  {
+    machine: 'mill',
+    id: '31-keyway-slot',
+    category: 'normal',
+    title: '키 홈 (경사 진입)',
+    description: '폭 10, 길이 50, 깊이 6 의 키 홈을 지그재그로 내려가며(램프) 깎습니다. 바로 Z 로 꽂는 것과 무엇이 다를까요?',
+    source: keywaySlot,
+  },
+  {
+    machine: 'mill',
+    id: '32-circle-boss',
+    category: 'normal',
+    title: '원형 보스 Ø50 (전원 G02)',
+    description: '원 하나를 G02 I0. J25. 로 한 번에 돕니다. 진입·이탈 블록에서 G41 / G40 이 어떻게 들어가는지 보세요.',
+    source: circleBoss,
+  },
+  {
+    machine: 'mill',
+    id: '33-hex-boss',
+    category: 'normal',
+    title: '육각 보스 (맞변 40)',
+    description: '꼭짓점 좌표를 계산해 육각형을 G41 로 돕니다. 바깥 모서리에서 공구 경로가 어떻게 이어지는지 확인하세요.',
+    source: hexBoss,
+  },
+  {
+    machine: 'mill',
+    id: '34-bolt-circle',
+    category: 'normal',
+    title: '볼트 원 (PCD 50, 6구멍)',
+    description: '원 위에 60° 간격으로 구멍 6개를 뚫습니다. 좌표 X = 40 + 25cosA, Y = 30 + 25sinA 를 직접 계산해 보세요.',
+    source: boltCircle,
+  },
+  {
+    machine: 'mill',
+    id: '35-engraving',
+    category: 'normal',
+    title: '문자 각인 "CNC"',
+    description: '드릴 끝(118°)을 V 각인 공구처럼 써서 0.5mm 깊이로 글자를 새깁니다. 원호 G03 과 직선으로 글자를 만듭니다.',
+    source: engraving,
+  },
+  {
+    machine: 'mill',
     id: '11-syntax-errors',
     category: 'error',
     title: '문법 오류 찾기',
@@ -128,6 +227,15 @@ export const SAMPLES: readonly Sample[] = [
     title: '고정 사이클·이송 오류 찾기',
     description: '드릴 사이클에 빠진 값과, 절삭 전에 빠뜨린 지령이 있습니다.',
     source: cycleErrors,
+  },
+  {
+    machine: 'mill',
+    id: '14-material-conditions',
+    category: 'error',
+    material: 'SUS304',
+    title: '소재와 맞지 않는 절삭 조건',
+    description: '스테인리스 소재인데 알루미늄 가공 조건을 그대로 옮겨 왔습니다. 경고를 보고 S 와 F 를 고쳐 보세요.',
+    source: materialConditions,
   },
   {
     machine: 'mill',
@@ -243,6 +351,74 @@ export const SAMPLES: readonly Sample[] = [
   },
   {
     machine: 'lathe',
+    id: 'L17-aluminum-shaft',
+    category: 'normal',
+    material: 'AL6061',
+    title: '알루미늄 단차 축 (고속)',
+    description: '알루미늄은 G96 S450~600 으로 빠르게 깎습니다. G50 으로 최고 회전수를 4000 으로 둔 이유를 생각해 보세요.',
+    source: latheAluminum,
+  },
+  {
+    machine: 'lathe',
+    id: 'L18-stainless-shaft',
+    category: 'normal',
+    material: 'SUS304',
+    title: '스테인리스 단차 축 (저속·얕은 절입)',
+    description: '스테인리스는 G96 S130 으로 느리게, G71 절입량도 1.5mm 로 줄였습니다.',
+    source: latheStainless,
+  },
+  {
+    machine: 'lathe',
+    id: 'L19-brass-part',
+    category: 'normal',
+    material: 'C3604',
+    title: '황동 부품 (원호 + 센터 드릴)',
+    description: '쾌삭 황동은 칩이 잘 끊어져 빠르게 깎입니다. 정삭 이송 0.08 로 표면을 곱게 마무리합니다.',
+    source: latheBrass,
+  },
+  {
+    machine: 'lathe',
+    id: 'L20-pom-bushing',
+    category: 'normal',
+    material: 'POM',
+    title: '플라스틱(POM) 부싱',
+    description: '플라스틱은 열에 녹기 쉬워 날카로운 공구로, 절삭유 없이 깎습니다. 모따기 C1·C4 를 확인해 보세요.',
+    source: lathePom,
+  },
+  {
+    machine: 'lathe',
+    id: 'L24-ball-end',
+    category: 'normal',
+    title: '구형 끝 축 (R10 반구 + 테이퍼)',
+    description: '중심(X0)에서 시작하는 볼록 반구 R10 을 G71·G70 으로 깎습니다. 인선 R 보정(G42)이 반구에서 왜 중요한지 보세요.',
+    source: latheBallEnd,
+  },
+  {
+    machine: 'lathe',
+    id: 'L25-multi-groove',
+    category: 'normal',
+    title: '홈 3개 축 (G75 한 번씩)',
+    description: '같은 깊이의 홈 3개를 G75 로 하나씩 찌릅니다. 홈 바이트 기준점(왼쪽 모서리)에 맞춰 Z 위치를 정했습니다.',
+    source: latheMultiGroove,
+  },
+  {
+    machine: 'lathe',
+    id: 'L26-knob',
+    category: 'normal',
+    title: '손잡이 (둥근 머리 + 오목 목, G73)',
+    description: '볼록 R5 와 오목 R12 가 섞인 손잡이를 G73 형상 반복으로 깎습니다.',
+    source: latheKnob,
+  },
+  {
+    machine: 'lathe',
+    id: 'L27-taper-pin',
+    category: 'normal',
+    title: '테이퍼 핀 (Ø20→Ø30)',
+    description: '길이 40 에 지름 10 이 커지는 테이퍼(1/4)와 양쪽 모따기. 테이퍼 끝점 좌표를 직접 계산해 보세요.',
+    source: latheTaperPin,
+  },
+  {
+    machine: 'lathe',
     id: 'L11-lathe-errors',
     category: 'error',
     title: '선반 오류 찾기',
@@ -288,6 +464,15 @@ export const SAMPLES: readonly Sample[] = [
     title: 'G73 오류 찾기',
     description: 'G73 이 실행되지 않습니다. 첫 블록에 무엇이 빠졌을까요?',
     source: latheG73Errors,
+  },
+  {
+    machine: 'lathe',
+    id: 'L23-material-conditions',
+    category: 'error',
+    material: 'SUS304',
+    title: '소재와 맞지 않는 절삭 조건 (선반)',
+    description: '스테인리스 소재인데 탄소강 조건(G96 S280, F0.35)을 그대로 썼습니다. 경고를 보고 고쳐 보세요.',
+    source: latheMaterialConditions,
   },
   {
     machine: 'lathe',

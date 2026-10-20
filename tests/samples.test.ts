@@ -48,6 +48,19 @@ describe('정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
     expect(r.sim.removedVolume).toBeGreaterThan(0);
   });
 
+  it('32-circle-boss: 보스 둘레 고리 부피 (반경 25~35, 깊이 5)', () => {
+    const r = analyze('32-circle-boss');
+    const expected = Math.PI * (35 * 35 - 25 * 25) * 5;
+    expect(Math.abs(r.sim.removedVolume - expected) / expected).toBeLessThan(0.05);
+  });
+
+  it('34-bolt-circle: 지름 6 구멍 6개 (깊이 10, 선단 118°)', () => {
+    const r = analyze('34-bolt-circle');
+    const cone = 3 / Math.tan((59 * Math.PI) / 180);
+    const one = Math.PI * 9 * (10 - cone) + (Math.PI * 9 * cone) / 3;
+    expect(Math.abs(r.sim.removedVolume - 6 * one) / (6 * one)).toBeLessThan(0.1);
+  });
+
   it('03-rect-pocket: 포켓 부피 (30×20×5, 모서리 R5 제외)', () => {
     const r = analyze('03-rect-pocket');
     const expected = (30 * 20 - 4 * (25 - (Math.PI * 25) / 4)) * 5;
@@ -257,6 +270,31 @@ describe('선반 나사 축 예제 (G71·G70 → G75 → G76)', () => {
   it('L16-g73-errors: 반복 횟수 R 없음', () => {
     const codes = analyzeLathe('L16-g73-errors').diagnostics.map((d) => d.code);
     expect(codes).toEqual(expect.arrayContaining(['E-CHK-615', 'E-INT-025']));
+  });
+
+  it('L24-ball-end: 반구 R10 (Z−5 에서 반경 √75), Ø20, 테이퍼 뒤 Ø30', () => {
+    const r = analyzeLathe('L24-ball-end');
+    expect(radiusAt(r, -5)).toBeCloseTo(Math.sqrt(75), 1);
+    expect(radiusAt(r, -18)).toBeCloseTo(10, 1);
+    expect(radiusAt(r, -40)).toBeCloseTo(15, 1);
+  });
+
+  it('L25-multi-groove: Ø40 축에 Ø34 홈 3개 (폭 3)', () => {
+    const r = analyzeLathe('L25-multi-groove');
+    for (const z of [-11.5, -21.5, -31.5]) expect(radiusAt(r, z)).toBeCloseTo(17, 2);
+    for (const z of [-6, -16, -26, -40]) expect(radiusAt(r, z)).toBeCloseTo(20, 1);
+  });
+
+  it('L26-knob: 오목 목 바닥 반경 15 − 3.06, 머리 Ø44', () => {
+    const r = analyzeLathe('L26-knob');
+    expect(radiusAt(r, -20)).toBeCloseTo(15 - (12 - Math.sqrt(144 - 64)), 1);
+    expect(radiusAt(r, -40)).toBeCloseTo(22, 1);
+  });
+
+  it('L27-taper-pin: Z−21 에서 반경 12.5 (테이퍼 중간)', () => {
+    const r = analyzeLathe('L27-taper-pin');
+    expect(radiusAt(r, -21)).toBeCloseTo(12.5, 1);
+    expect(radiusAt(r, -46)).toBeCloseTo(20, 1);
   });
 
   it('L14-thread-errors: G96 상태 나사, 나사산 높이 이상, 첫 절입량 Q 없음', () => {

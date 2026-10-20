@@ -72,6 +72,8 @@ export const STRINGS = {
   rapidContacts: (n: number): string => `급속 이동 중 소재 접촉 ${n}건`,
   simTitle: '모의 가공',
   machineKinds: { mill: '머시닝센터', lathe: 'CNC 선반' },
+  materialLabel: '소재',
+  materialHint: '소재를 고르면 소재 색이 바뀌고, 절삭 속도·이송이 그 소재의 권장 범위를 넘으면 경고합니다 (W-CND).',
   viewLatheFront: '정면 (Z→ X↑)',
   viewSection: '단면 보기',
   screenEditor: 'NC 에디터',

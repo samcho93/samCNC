@@ -16,6 +16,8 @@ export interface ToolDef {
   length: number;
   /** 날 길이 [mm]. 이보다 깊이 들어가면 생크가 소재에 닿는다 */
   fluteLength: number;
+  /** 날 수 (절삭 조건 계산용, 없으면 엔드밀 4날·볼 2날·드릴 2날) */
+  flutes?: number;
   /** 홀더 지름·길이 [mm] (없으면 범용 기본값). 홀더 아래면 = 주축 게이지 라인 */
   holderDiameter?: number;
   holderLength?: number;

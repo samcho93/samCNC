@@ -12,6 +12,7 @@ import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
 import { disposeObject } from './materials';
+import type { StockColors } from './StockMesh';
 import { THEME } from './theme';
 
 /** 둘레 분할 수 (저사양 PC 고려) */
@@ -28,16 +29,20 @@ export class LatheStockMesh {
   private readonly heights: Float32Array;
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   private readonly chuck: THREE.Group;
-  private readonly uncut = new THREE.Color(THEME.stock);
-  private readonly cut = new THREE.Color(THEME.stockCut);
+  private readonly uncut: THREE.Color;
+  private readonly cut: THREE.Color;
   private readonly profileCount: number;
 
+  /** @param colors 소재 겉면·깎인 면 색 (소재 종류별) */
   constructor(
     private readonly grid: GridInfo,
     heights: Float32Array,
     stock: LatheStock,
     origin: Vec3,
+    colors: StockColors = { stock: THEME.stock, cut: THEME.stockCut },
   ) {
+    this.uncut = new THREE.Color(colors.stock);
+    this.cut = new THREE.Color(colors.cut);
     this.heights = heights;
     this.profileCount = grid.nx * 2;
     this.mesh = this.build();

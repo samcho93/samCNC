@@ -12,7 +12,7 @@ import type { Vec3 } from '../core/types';
 import { LatheStockMesh } from '../render/LatheStockMesh';
 import { LatheToolModel } from '../render/LatheToolModel';
 import type { PathViewer } from '../render/PathViewer';
-import { StockMesh } from '../render/StockMesh';
+import { StockMesh, type StockColors } from '../render/StockMesh';
 import { ToolModel } from '../render/ToolModel';
 
 /** 실제 공구 끝과 소재 사이 거리 (축 이름, 거리 [mm]). 선반 X 는 직경값 */
@@ -61,13 +61,13 @@ function spinAngle(dt: number, rpm: number, dir: string): number {
 /** 격자를 소재 바닥보다 이만큼 아래에 둔다 [mm] */
 const GRID_BELOW_STOCK_MM = 0.5;
 
-export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>): MachineVisuals {
+export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>, colors: () => StockColors): MachineVisuals {
   const tool = new ToolModel();
   return {
     toolObject: tool.object,
     config,
     createStock: (grid, heights) => {
-      const mesh = new StockMesh(grid, heights);
+      const mesh = new StockMesh(grid, heights, colors());
       return {
         object: mesh.object,
         applyPatch: (rect, data) => mesh.applyPatch(rect, data),
@@ -96,7 +96,7 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>):
   };
 }
 
-export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>): MachineVisuals {
+export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>, colors: () => StockColors): MachineVisuals {
   const tool = new LatheToolModel();
   let stock: LatheStockMesh | undefined;
   return {
@@ -104,7 +104,7 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
     config,
     createStock: (grid, heights) => {
       const sim: LatheSimSetup = config().sim;
-      const mesh = new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin);
+      const mesh = new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin, colors());
       stock = mesh;
       return {
         object: mesh.object,

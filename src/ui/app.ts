@@ -18,7 +18,9 @@ import { LatheConfigStore } from './latheConfig';
 import { NcEditor } from './editor';
 import { SimPlayer } from './player';
 import { SimClient } from './simClient';
-import { SAMPLE_CATEGORIES, SAMPLES, sampleById, samplesFor, type SampleCategory } from '../assets/samples';
+import { SAMPLE_CATEGORIES, SAMPLES, sampleById, samplesFor, type Sample, type SampleCategory } from '../assets/samples';
+import { DEFAULT_MATERIAL, isMaterialKey, MATERIAL_KEYS, MATERIALS } from '../core/materials';
+import { MaterialStore } from './materialStore';
 import { latheProfile, loadMachineKind, MACHINE_KINDS, millProfile, saveMachineKind, type MachineProfile } from './machines';
 import { STRINGS } from './strings';
 
@@ -29,8 +31,10 @@ export function mountApp(root: HTMLElement): void {
   const store = new ConfigStore();
   const kind = loadMachineKind();
   const latheStore = kind === 'lathe' ? new LatheConfigStore() : undefined;
-  const profile: MachineProfile = latheStore ? latheProfile(latheStore) : millProfile(store);
-  const makeSpec = (sink: MotionSink): ControllerSpec => (latheStore ? latheSpec(latheStore, sink) : millSpec(store, sink));
+  const material = new MaterialStore(kind);
+  const profile: MachineProfile = latheStore ? latheProfile(latheStore, material) : millProfile(store, material);
+  const makeSpec = (sink: MotionSink): ControllerSpec =>
+    latheStore ? latheSpec(latheStore, sink, material) : millSpec(store, sink, material);
   root.innerHTML = '';
   root.className = 'app';
 
@@ -63,14 +67,19 @@ export function mountApp(root: HTMLElement): void {
   const summary = h('div', 'summary');
   const samplePicker = buildSamplePicker(
     kind,
-    (source) => {
-      editor.value = source;
-      saveProgram(profile, source);
+    (sample) => {
+      // 예제의 소재로 바꾸고 (소재 색·절삭 조건), 프로그램을 불러온다
+      material.set(sample.material ?? DEFAULT_MATERIAL[kind]);
+      materialSelect.value = material.get().key;
+      editor.value = sample.source;
+      saveProgram(profile, sample.source);
       runProgram();
     },
     () => editor.value,
   );
-  left.append(text('h2', STRINGS.editorTitle), samplePicker, editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
+  const materialSelect = buildMaterialSelect(material);
+  material.onChange(() => runProgram());
+  left.append(text('h2', STRINGS.editorTitle), samplePicker, materialSelect.parentElement ?? materialSelect, editorHost, text('h2', STRINGS.diagnosticsTitle), summary, diagList);
 
   // 오른쪽: 경로 뷰어
   const right = h('section', 'panel panel-right');
@@ -221,8 +230,8 @@ export function mountApp(root: HTMLElement): void {
   const runProgram = (): void => {
     result = profile.check(editor.value);
     const run = profile.interpret(result.parse);
-    baseDiags = mergeStaticDiagnostics(result, run);
     const motions = run.timeline.filter(isMotion);
+    baseDiags = [...mergeStaticDiagnostics(result, run), ...profile.conditions(motions)];
     summaryBase = STRINGS.interpSummary(motions.length, run.totalTimeSec);
 
     // 이송 한계는 바로 계산, 소재 충돌은 워커에서
@@ -314,9 +323,27 @@ function defaultProgram(profile: MachineProfile): string {
 }
 
 /** 예제 불러오기: 분류별 목록 + 설명. 고친 내용이 있으면 바꾸기 전에 확인한다 */
+/** 소재 고르기 (표시 색·절삭 조건 확인에 쓴다) */
+function buildMaterialSelect(material: MaterialStore): HTMLSelectElement {
+  const box = h('label', 'material-picker');
+  const select = h('select', 'sample-select');
+  for (const k of MATERIAL_KEYS) {
+    const o = text('option', MATERIALS[k].name);
+    o.value = k;
+    select.append(o);
+  }
+  select.value = material.get().key;
+  select.addEventListener('change', () => {
+    if (isMaterialKey(select.value)) material.set(select.value);
+  });
+  box.title = STRINGS.materialHint;
+  box.append(text('span', STRINGS.materialLabel, 'material-label'), select);
+  return select;
+}
+
 function buildSamplePicker(
   machine: MachineProfile['kind'],
-  onLoad: (source: string) => void,
+  onLoad: (sample: Sample) => void,
   current: () => string,
 ): HTMLElement {
   const list = samplesFor(machine);
@@ -345,8 +372,9 @@ function buildSamplePicker(
     if (!s) return;
     const isSample = SAMPLES.some((x) => x.source === current());
     if (!isSample && current().trim() !== '' && !window.confirm(STRINGS.sampleReplaceConfirm)) return;
-    onLoad(s.source);
-    desc.textContent = `${s.title}: ${s.description}`;
+    onLoad(s);
+    const mat = MATERIALS[s.material ?? DEFAULT_MATERIAL[machine]];
+    desc.textContent = `${s.title} (${STRINGS.materialLabel}: ${mat.name}): ${s.description}`;
   });
   box.append(select, desc);
   return box;

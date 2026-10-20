@@ -16,6 +16,8 @@ import type { ToolTable } from '../core/sim/mill/tool';
 import type { Diagnostic, Vec3 } from '../core/types';
 import type { ConfigStore } from './config';
 import type { LatheConfigStore } from './latheConfig';
+import type { MaterialStore } from './materialStore';
+import { checkCuttingConditions, latheToolInfo, millToolInfo } from '../core/conditions';
 import { latheVisuals, millVisuals, type MachineVisuals } from './visuals';
 
 export type MachineKind = 'mill' | 'lathe';
@@ -45,10 +47,15 @@ export interface MachineProfile {
    * 공구 보정이 틀리면 경로가 소재에서 벗어나 보인다.
    */
   displayMotions(motions: Motion[]): Motion[];
+  /** 소재 종류 (표시 색·절삭 조건 확인) */
+  material: MaterialStore;
+  /** 소재별 절삭 조건 안내 */
+  conditions(motions: readonly Motion[]): Diagnostic[];
 }
 
-export function millProfile(store: ConfigStore): MachineProfile {
+export function millProfile(store: ConfigStore, material: MaterialStore): MachineProfile {
   const { setup, sim } = store.config;
+  const toolInfo = millToolInfo(sim.tools);
   return {
     kind: 'mill',
     check: checkProgram,
@@ -56,7 +63,7 @@ export function millProfile(store: ConfigStore): MachineProfile {
     travel: setup.travel,
     report: {},
     reportTools: sim.tools,
-    visuals: millVisuals(() => ({ kind: 'mill', machine: setup, sim })),
+    visuals: millVisuals(() => ({ kind: 'mill', machine: setup, sim }), () => material.colors()),
     cellSizes: [0.5, 0.25, 0.1],
     cellSize: { get: () => sim.cellSize, set: (v) => (sim.cellSize = v) },
     startPosition: setup.startMachinePosition,
@@ -64,12 +71,15 @@ export function millProfile(store: ConfigStore): MachineProfile {
     programKey: 'vcnc.editor.program',
     defaultSampleId: DEFAULT_SAMPLE_IDS.mill,
     displayMotions: (m) => m,
+    material,
+    conditions: (motions) => checkCuttingConditions(motions, material.get(), toolInfo),
   };
 }
 
 /** 선반: 보정 표는 선반 가상 컨트롤러와 공유한다 (학생이 측정한 값으로 모의 가공) */
-export function latheProfile(store: LatheConfigStore): MachineProfile {
+export function latheProfile(store: LatheConfigStore, material: MaterialStore): MachineProfile {
   const { setup, sim } = store.config;
+  const toolInfo = latheToolInfo(sim.tools);
   return {
     kind: 'lathe',
     check: checkLatheProgram,
@@ -77,7 +87,7 @@ export function latheProfile(store: LatheConfigStore): MachineProfile {
     travel: setup.travel,
     report: latheReportOptions(sim),
     reportTools: {},
-    visuals: latheVisuals(() => ({ kind: 'lathe', sim })),
+    visuals: latheVisuals(() => ({ kind: 'lathe', sim }), () => material.colors()),
     cellSizes: [0.1, 0.05, 0.02],
     cellSize: { get: () => sim.cellSize, set: (v) => (sim.cellSize = v) },
     startPosition: setup.startMachinePosition,
@@ -85,6 +95,8 @@ export function latheProfile(store: LatheConfigStore): MachineProfile {
     programKey: 'vcnc.editor.program.lathe',
     defaultSampleId: DEFAULT_SAMPLE_IDS.lathe,
     displayMotions: (motions) => latheDisplayMotions(sim, motions),
+    material,
+    conditions: (motions) => checkCuttingConditions(motions, material.get(), toolInfo),
   };
 }
 

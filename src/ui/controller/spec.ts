@@ -22,6 +22,7 @@ import type { MachineModel } from '../../render/machine/types';
 import type { PathViewer } from '../../render/PathViewer';
 import { POWER_ON_POSITION, type ConfigStore } from '../config';
 import type { LatheConfigStore } from '../latheConfig';
+import type { MaterialStore } from '../materialStore';
 import { latheDisplayMotions } from '../machines';
 import { CTRL } from '../strings';
 import { latheVisuals, millVisuals, type MachineVisuals } from '../visuals';
@@ -56,14 +57,14 @@ export interface ControllerSpec {
   createMachine(viewer: PathViewer): MachineModel;
 }
 
-export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
+export function millSpec(store: ConfigStore, sink: MotionSink, material: MaterialStore): ControllerSpec {
   const { setup, sim } = store.config;
   const c = new Controller({ setup, tools: sim.tools, powerOnPosition: POWER_ON_POSITION, powerOnTool: 1, sink });
   return {
     controller: c,
     lathe: false,
     xDiameter: false,
-    visuals: millVisuals(() => ({ kind: 'mill', machine: setup, sim })),
+    visuals: millVisuals(() => ({ kind: 'mill', machine: setup, sim }), () => material.colors()),
     workOrigin: setup.workOffsets.G54,
     refAllLabel: CTRL.refAll,
     touchLabel: CTRL.touchDistance,
@@ -83,7 +84,7 @@ export function millSpec(store: ConfigStore, sink: MotionSink): ControllerSpec {
   };
 }
 
-export function latheSpec(store: LatheConfigStore, sink: MotionSink): ControllerSpec {
+export function latheSpec(store: LatheConfigStore, sink: MotionSink, material: MaterialStore): ControllerSpec {
   const { setup, sim } = store.config;
   const c = new LatheController({
     setup,
@@ -96,7 +97,7 @@ export function latheSpec(store: LatheConfigStore, sink: MotionSink): Controller
     controller: c,
     lathe: true,
     xDiameter: true,
-    visuals: latheVisuals(() => ({ kind: 'lathe', sim })),
+    visuals: latheVisuals(() => ({ kind: 'lathe', sim }), () => material.colors()),
     workOrigin: sim.stockOrigin,
     refAllLabel: CTRL.refAllLathe,
     touchLabel: CTRL.touchDistanceLathe,

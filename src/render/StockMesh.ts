@@ -11,18 +11,33 @@ import { THEME } from './theme';
 /** 이보다 낮아지면 "깎인 면"으로 색칠 [mm] */
 const CUT_COLOR_EPSILON_MM = 1e-3;
 
+/** 소재 겉면·깎인 면 색 */
+export interface StockColors {
+  stock: number;
+  cut: number;
+}
+
+/** 옆면은 윗면보다 조금 어둡게 */
+const SIDE_SHADE = 0.82;
+
 export class StockMesh {
   readonly object = new THREE.Group();
   private readonly heights: Float32Array;
   private readonly top: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   private readonly skirt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  private readonly uncut = new THREE.Color(THEME.stock);
-  private readonly cut = new THREE.Color(THEME.stockCut);
+  private readonly uncut: THREE.Color;
+  private readonly cut: THREE.Color;
+  private readonly side: THREE.Color;
 
+  /** @param colors 소재 겉면·깎인 면 색 (소재 종류별, 없으면 기본 색) */
   constructor(
     private readonly grid: GridInfo,
     heights: Float32Array,
+    colors: StockColors = { stock: THEME.stock, cut: THEME.stockCut },
   ) {
+    this.uncut = new THREE.Color(colors.stock);
+    this.cut = new THREE.Color(colors.cut);
+    this.side = new THREE.Color(colors.stock).multiplyScalar(SIDE_SHADE);
     this.heights = heights;
     this.top = this.buildTop();
     this.skirt = this.buildSkirt();
@@ -185,7 +200,7 @@ export class StockMesh {
       index.push(a, a + 1, b + 1, a, b + 1, b);
     }
     geom.setIndex(index);
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.stockSide, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: this.side, side: THREE.DoubleSide }));
     this.writeSkirt(geom);
     return mesh;
   }
@@ -212,7 +227,7 @@ export class StockMesh {
     const w = (nx - 1) * cell;
     const h = (ny - 1) * cell;
     const geom = new THREE.PlaneGeometry(w, h);
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: THEME.stockSide, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: this.side, side: THREE.DoubleSide }));
     mesh.position.set(this.x(0) + w / 2, this.y(0) + h / 2, bottom);
     return mesh;
   }
