@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { demoSimSetup } from '../../src/core/demo';
-import { demoLatheTools } from '../../src/core/lathe/demo';
+import { demoLatheSimSetup, demoLatheTools } from '../../src/core/lathe/demo';
+import { createProfile } from '../../src/core/lathe/sim/profile';
+import { LatheStockMesh } from '../../src/render/LatheStockMesh';
 import { latheToolParts } from '../../src/render/latheTools';
 import { toolPreview } from '../../src/render/ToolModel';
 
@@ -38,5 +40,27 @@ describe('공구 3D 모델', () => {
     expect(Object.keys(tools).map(Number).sort((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
     expect(new Set(Object.values(tools).map((t) => t.kind))).toEqual(new Set(['turning', 'drill', 'grooving', 'threading', 'boring']));
     for (const t of Object.values(tools)) expect(meshes(latheToolParts(t))).toBeGreaterThan(0);
+  });
+});
+
+describe('선반 척', () => {
+  it('척을 풀면 조 3개가 바깥으로 물러나고, 물면 돌아온다', () => {
+    const sim = demoLatheSimSetup();
+    const p = createProfile(sim.stock, 0.5);
+    const mesh = new LatheStockMesh(p, p.heights, sim.stock, sim.stockOrigin);
+    const jawShift = (): number[] =>
+      mesh.object.children
+        .flatMap((c) => c.children)
+        .filter((c) => c instanceof THREE.Group)
+        .map((g) => Math.hypot(g.position.x, g.position.y));
+    expect(jawShift()).toEqual([0, 0, 0]);
+    mesh.setChuckOpen(true);
+    expect(mesh.animate(0.1)).toBe(true);
+    for (let i = 0; i < 20; i++) mesh.animate(0.1);
+    expect(jawShift().map((v) => Math.round(v))).toEqual([6, 6, 6]);
+    expect(mesh.animate(0.1)).toBe(false);
+    mesh.setChuckOpen(false);
+    for (let i = 0; i < 20; i++) mesh.animate(0.1);
+    expect(jawShift()).toEqual([0, 0, 0]);
   });
 });

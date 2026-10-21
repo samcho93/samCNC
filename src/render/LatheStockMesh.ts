@@ -26,12 +26,20 @@ const JAW_REACH = 0.85;
 /** 계단형 조: 단 수, 단마다 줄어드는 깊이 비율 */
 const JAW_STEPS = 3;
 const JAW_STEP_DROP = 0.28;
+/** 척을 풀면 조가 바깥으로 물러나는 거리 [mm] */
+const JAW_OPEN_MM = 6;
+/** 조가 움직이는 속도 [mm/s] (눈으로 볼 수 있게) */
+const JAW_SPEED_MM_S = 24;
 
 export class LatheStockMesh {
   readonly object = new THREE.Group();
   private readonly heights: Float32Array;
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   private readonly chuck: THREE.Group;
+  /** 조 3개 (각자 바깥 방향 단위 벡터) */
+  private readonly jaws: { group: THREE.Group; dir: THREE.Vector2 }[];
+  private jawOpen = 0;
+  private jawTarget = 0;
   private readonly uncut: THREE.Color;
   private readonly cut: THREE.Color;
   private readonly profileCount: number;
@@ -49,7 +57,9 @@ export class LatheStockMesh {
     this.heights = heights;
     this.profileCount = grid.nx * 2;
     this.mesh = this.build();
-    this.chuck = buildChuck(stock);
+    const built = buildChuck(stock);
+    this.chuck = built.group;
+    this.jaws = built.jaws;
     this.object.add(this.mesh, this.chuck);
     // 단면 보기에서 잘라 보일 물체
     this.mesh.userData.sectionable = true;
@@ -80,6 +90,21 @@ export class LatheStockMesh {
   /** 소재 좌표(끝면 Z0, 중심선 r0)의 공구 끝과 소재 사이 거리 */
   gaps(r: number, z: number): LatheGaps {
     return latheGaps(this.grid, this.heights, r, z);
+  }
+
+  /** 척 풀기(open)·물기: 조가 목표 위치로 움직이기 시작한다 */
+  setChuckOpen(open: boolean): void {
+    this.jawTarget = open ? JAW_OPEN_MM : 0;
+  }
+
+  /** dt [s] 만큼 조를 움직인다. 움직였으면 true (다시 그려야 함) */
+  animate(dt: number): boolean {
+    if (this.jawOpen === this.jawTarget) return false;
+    const step = JAW_SPEED_MM_S * dt;
+    const d = this.jawTarget - this.jawOpen;
+    this.jawOpen = Math.abs(d) <= step ? this.jawTarget : this.jawOpen + Math.sign(d) * step;
+    for (const j of this.jaws) j.group.position.set(j.dir.x * this.jawOpen, j.dir.y * this.jawOpen, 0);
+    return true;
   }
 
   dispose(): void {
@@ -177,7 +202,7 @@ export class LatheStockMesh {
  * 척: 금속 몸통(앞면 볼트 6개·조 안내 홈) + 계단형 경질 조 3개.
  * 조의 앞면 = 척 면(−stickOut) = 시뮬레이션의 척 영역 경계. 모든 부품은 userData.chuck 표시 (화면 맞춤에서 뺄 수 있게).
  */
-function buildChuck(stock: LatheStock): THREE.Group {
+function buildChuck(stock: LatheStock): { group: THREE.Group; jaws: { group: THREE.Group; dir: THREE.Vector2 }[] } {
   const outer = stock.chuckDiameter / 2;
   const inner = stock.diameter / 2;
   const face = -stock.stickOut;
@@ -206,8 +231,18 @@ function buildChuck(stock: LatheStock): THREE.Group {
   add(body);
 
   const slotLen = outer - inner - 6;
+  const jaws: { group: THREE.Group; dir: THREE.Vector2 }[] = [];
   for (let k = 0; k < JAWS; k++) {
     const a = (k * 2 * Math.PI) / JAWS;
+    // 조와 조 볼트는 한 묶음으로 움직인다 (척을 풀면 바깥으로)
+    const jaw = new THREE.Group();
+    jaws.push({ group: jaw, dir: new THREE.Vector2(Math.cos(a), Math.sin(a)) });
+    group.add(jaw);
+    const addJaw = (m: THREE.Mesh): void => {
+      m.userData.sectionable = true;
+      m.userData.chuck = true;
+      jaw.add(m);
+    };
     const rot = (m: THREE.Mesh, r: number, z: number): THREE.Mesh => {
       m.position.set(r * Math.cos(a), r * Math.sin(a), z);
       m.rotation.z = a;
@@ -220,16 +255,14 @@ function buildChuck(stock: LatheStock): THREE.Group {
     const step = jawLen / JAW_STEPS;
     for (let i = 0; i < JAW_STEPS; i++) {
       const d = jawDepth * (1 - i * JAW_STEP_DROP);
-      add(rot(new THREE.Mesh(new THREE.BoxGeometry(step, JAW_WIDTH_MM, d), jawMat), inner + step * (i + 0.5), face - d / 2));
+      addJaw(rot(new THREE.Mesh(new THREE.BoxGeometry(step, JAW_WIDTH_MM, d), jawMat), inner + step * (i + 0.5), face - d / 2));
     }
     // 조 고정 볼트 2개
     for (const r of [inner + jawLen * 0.55, inner + jawLen * 0.85]) {
       const b = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 3, 6), darkMat);
       b.rotation.x = Math.PI / 2;
       b.position.set(r * Math.cos(a), r * Math.sin(a), face - jawDepth * (1 - JAW_STEP_DROP * 2) + 1);
-      b.userData.sectionable = true;
-      b.userData.chuck = true;
-      group.add(b);
+      addJaw(b);
     }
   }
   // 몸통 앞면 볼트 6개 (조 사이)
@@ -242,5 +275,5 @@ function buildChuck(stock: LatheStock): THREE.Group {
     b.userData.chuck = true;
     group.add(b);
   }
-  return group;
+  return { group, jaws };
 }

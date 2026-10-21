@@ -2205,3 +2205,80 @@ select:focus-visible {
   max-width: 100%;
   min-width: 0;
 }
+
+/* 휴대용 핸들 (MPG): 핸들 모드에서 3D 화면 위에 */
+.ctl-view {
+  position: relative;
+}
+
+.mpg {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  z-index: 5;
+  /* 3D 화면 높이에 맞춰 (몸통 비율 240 × 480) */
+  height: min(460px, calc(100% - 110px));
+  aspect-ratio: 1 / 2;
+  filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.55));
+  user-select: none;
+  touch-action: none;
+}
+
+.mpg-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mpg-grip {
+  cursor: grab;
+}
+
+.mpg-knob,
+.mpg-wheel {
+  cursor: pointer;
+}
+
+.mpg-wheel .mpg-crank,
+.mpg.turning .mpg-wheel {
+  cursor: grabbing;
+}
+
+.mpg-plate-text {
+  font: 700 9px system-ui, 'Segoe UI', sans-serif;
+  fill: #1c2026;
+  text-anchor: middle;
+}
+
+.mpg-plate-small {
+  font-size: 6.5px;
+  letter-spacing: 0.12em;
+  fill: #4a525b;
+}
+
+.mpg-dial-num {
+  font: 600 8px system-ui, 'Segoe UI', sans-serif;
+  fill: #e8ecef;
+  text-anchor: middle;
+}
+
+.mpg-sign {
+  font: 700 22px system-ui, 'Segoe UI', sans-serif;
+  fill: #f4f6f8;
+  text-anchor: middle;
+}
+
+.mpg-led {
+  fill: #2a3a2f;
+}
+
+.mpg-led.on {
+  fill: #6dff9a;
+  filter: drop-shadow(0 0 3px #6dff9a);
+}
+
+@media (max-width: 860px) {
+  .mpg {
+    height: min(360px, calc(100% - 110px));
+  }
+}

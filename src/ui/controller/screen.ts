@@ -15,6 +15,7 @@ import type { MachineModel } from '../../render/machine/types';
 import type { StockVisual } from '../visuals';
 import { ControllerDisplay } from './display';
 import { OperatorPanel } from './panel';
+import { HandPendant } from './pendant';
 import type { AnyController, ControllerSpec } from './spec';
 
 /** 한 프레임 최대 진행 시간 [s] (탭 전환 후 크게 건너뛰지 않게) */
@@ -37,6 +38,7 @@ export class ControllerScreen {
   private readonly controller: AnyController;
   private readonly display: ControllerDisplay;
   private readonly panel: OperatorPanel;
+  private readonly pendant: HandPendant;
   private readonly viewer: PathViewer | undefined;
   private readonly sim = new SimClient();
   private readonly markers = new CollisionMarkers();
@@ -82,7 +84,9 @@ export class ControllerScreen {
     const center = h('section', 'panel ctl-view');
     const viewHost = h('div', 'view-host');
     const toolbar = h('div', 'toolbar');
-    center.append(text('h2', STRINGS.viewTitle), toolbar, viewHost);
+    // 핸들 모드에서만 보이는 휴대용 핸들 (3D 화면 위)
+    this.pendant = new HandPendant(this.controller, this.controller.kernel.axes, () => this.controller.version++);
+    center.append(text('h2', STRINGS.viewTitle), toolbar, viewHost, this.pendant.element);
     host.append(this.display.element, center, this.panel.element);
 
     try {
@@ -232,13 +236,16 @@ export class ControllerScreen {
       this.spec.visuals.setCoolant(live.coolant);
       this.viewer?.requestRender();
     }
+    if (this.spec.visuals.animate?.(dt)) this.viewer?.requestRender();
     if (c.version !== this.lastVersion) {
       this.lastVersion = c.version;
+      if ('chuckClamped' in c) this.spec.visuals.setChuckOpen?.(!c.chuckClamped);
       this.machine?.setRunState(c.run);
       this.machine?.setDoor(c.doorOpen);
       this.machine?.setWorkLight(c.workLight);
       this.display.update();
       this.panel.update();
+      this.pendant.update();
       const cur = c.currentBlock;
       this.viewer?.highlightBlock(cur?.kind === 'auto' ? cur.blockIndex : undefined);
     }

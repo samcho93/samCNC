@@ -47,6 +47,10 @@ export interface MachineVisuals {
   tipPosition(tool: number, machine: Vec3): Vec3;
   /** 소재가 준비됐을 때 보기 조정 (격자 높이 등) */
   onStockReady(viewer: PathViewer, grid: GridInfo): void;
+  /** 선반 척 풀기·물기 (조가 움직인다). 머시닝센터는 없음 */
+  setChuckOpen?(open: boolean): void;
+  /** 움직이는 부분(척 조) 진행. 움직였으면 true */
+  animate?(dt: number): boolean;
 }
 
 /** 화면에 보이는 최대 회전 속도 [회전/s] (실제 회전수 그대로면 프레임 사이에 너무 많이 돌아 멈춰 보인다) */
@@ -102,13 +106,22 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>, 
 export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>, colors: () => StockColors): MachineVisuals {
   const tool = new LatheToolModel();
   let stock: LatheStockMesh | undefined;
+  let chuckOpen = false;
   return {
+    setChuckOpen: (open) => {
+      chuckOpen = open;
+      stock?.setChuckOpen(open);
+    },
+    animate: (dt) => stock?.animate(dt) ?? false,
     toolObject: tool.object,
     config,
     createStock: (grid, heights) => {
       const sim: LatheSimSetup = config().sim;
       const mesh = new LatheStockMesh(grid, heights, sim.stock, sim.stockOrigin, colors());
       stock = mesh;
+      // 새 소재(소재 교체·되감기)도 지금 척 상태로
+      mesh.setChuckOpen(chuckOpen);
+      mesh.animate(1);
       return {
         object: mesh.object,
         applyPatch: (rect, data) => mesh.applyPatch(rect, data),
