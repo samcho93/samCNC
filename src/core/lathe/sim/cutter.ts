@@ -32,6 +32,8 @@ export type LatheCutTool =
       endClearanceRad?: number;
     }
   | { kind: 'drill'; radius: number; pointAngleDeg?: number }
+  /** 내경 보링 바: 인선 원 위쪽 경계 안쪽 소재를 없앤다 (공구는 구멍 안, −X 쪽에서 온다). 몸통 날은 +Z 쪽 */
+  | { kind: 'boring'; noseRadius: number; tipToCenter: { r: number; z: number }; bodyLength: number }
   /** 나사 바이트: 날 끝(가상 인선점)에서 양쪽으로 날 각도의 절반만큼 벌어진 V 형 */
   | { kind: 'thread'; halfAngleRad: number; halfWidth: number };
 
@@ -86,7 +88,9 @@ export function cutLathePolyline(
         ? stampTurning(p, r, z, tool)
         : tool.kind === 'drill'
           ? stampDrill(p, r, z, tool)
-          : stampThread(p, r, z, tool);
+          : tool.kind === 'boring'
+            ? stampBoring(p, r, z, tool)
+            : stampThread(p, r, z, tool);
     if (c.removed <= 0) return;
     result.removed += c.removed;
     result.dirty = union(result.dirty, c.i0, c.i1);
@@ -151,7 +155,7 @@ function visitAtLead(
 function touchesChuck(r: number, z: number, tool: LatheCutTool, chuck: ChuckZone, cell: number): boolean {
   let zLow: number;
   let rLow: number;
-  if (tool.kind === 'turning') {
+  if (tool.kind === 'turning' || tool.kind === 'boring') {
     const R = Math.max(tool.noseRadius, cell * LATHE_SAMPLE_STEP_RATIO);
     zLow = z + tool.tipToCenter.z - R;
     rLow = r + tool.tipToCenter.r - R;
@@ -238,6 +242,41 @@ function stampThread(p: HeightMap, tipR: number, tipZ: number, tool: Extract<Lat
     if (next < outer - CUT_EPSILON_MM) {
       h[OUTER_ROW * p.nx + i] = next;
       removed += Math.PI * (outer * outer - next * next) * p.cell;
+      if (d0 < 0) d0 = i;
+      d1 = i;
+    }
+  }
+  return { removed, i0: d0, i1: d1 };
+}
+
+/** 보링: 인선 원의 위쪽 경계(+Z 쪽 몸통 날은 원 꼭대기 높이)까지 안쪽 반경을 넓힌다 */
+function stampBoring(p: HeightMap, tipR: number, tipZ: number, tool: Extract<LatheCutTool, { kind: 'boring' }>): Stamp {
+  const R = Math.max(tool.noseRadius, p.cell * LATHE_SAMPLE_STEP_RATIO);
+  const cr = tipR + tool.tipToCenter.r;
+  const cz = tipZ + tool.tipToCenter.z;
+  if (cr + R <= 0) return NONE;
+  const i0 = Math.max(0, Math.floor((cz - R - p.originX) / p.cell));
+  const i1 = Math.min(p.nx - 1, Math.floor((cz + R + tool.bodyLength - p.originX) / p.cell));
+  const h = p.heights;
+  let removed = 0;
+  let d0 = -1;
+  let d1 = -1;
+  for (let i = i0; i <= i1; i++) {
+    const dz = zOfCell(p, i) - cz;
+    let upper: number;
+    if (dz > 0) {
+      if (dz > tool.bodyLength) continue;
+      upper = cr + R;
+    } else {
+      if (dz < -R) continue;
+      upper = cr + Math.sqrt(R * R - dz * dz);
+    }
+    const outer = h[OUTER_ROW * p.nx + i] ?? 0;
+    const inner = h[INNER_ROW * p.nx + i] ?? 0;
+    const next = Math.min(upper, outer);
+    if (next > inner + CUT_EPSILON_MM) {
+      h[INNER_ROW * p.nx + i] = next;
+      removed += Math.PI * (next * next - inner * inner) * p.cell;
       if (d0 < 0) d0 = i;
       d1 = i;
     }

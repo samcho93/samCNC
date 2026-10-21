@@ -206,19 +206,20 @@ function millPanelSpec(tools: ToolTable, material: MaterialStore, models: ModelS
     };
     switch (kind) {
       case 'drill':
-        return pick((t) => t.kind === 'drill');
+        return pick((t) => t.kind === 'drill' && (t.pointAngleDeg ?? 118) > 100);
       case 'chamfer':
         return pick((t) => t.kind === 'chamfer');
       case 'face':
-        return pick((t) => t.kind === 'flat', (a, b) => b - a);
+        return all.some((x) => x.t.kind === 'face') ? pick((t) => t.kind === 'face', (a, b) => b - a) : pick((t) => t.kind === 'flat', (a, b) => b - a);
       case 'pocket':
-        return pick((t) => t.kind === 'flat', (a, b) => a - b);
+        // 너무 가는 공구는 경로가 길어진다: Ø6 이상 중 가장 작은 것
+        return pick((t) => t.kind === 'flat' && t.diameter >= 6, (a, b) => a - b);
       case 'contour':
         return pick((t) => t.kind === 'flat' || t.kind === 'bull');
       case 'surface-rough':
-        return pick((t) => t.kind === 'flat' || t.kind === 'bull', (a, b) => b - a);
+        return pick((t) => (t.kind === 'flat' || t.kind === 'bull') && t.diameter <= 16, (a, b) => b - a);
       case 'surface-finish':
-        return pick((t) => t.kind === 'ball', (a, b) => a - b);
+        return pick((t) => t.kind === 'ball' && t.diameter <= 8, (a, b) => b - a);
     }
   };
   const isKind = (k: string): k is CamOpKind => k in OP_NAMES;

@@ -36,8 +36,8 @@ export interface LatheSetup {
   travel: { min: Vec3; max: Vec3 };
 }
 
-/** 외경 바이트 / 드릴 / 홈 바이트 / 나사 바이트 */
-export type LatheToolKind = 'turning' | 'drill' | 'grooving' | 'threading';
+/** 외경 바이트 / 드릴 / 홈 바이트 / 나사 바이트 / 내경 보링 바 */
+export type LatheToolKind = 'turning' | 'drill' | 'grooving' | 'threading' | 'boring';
 
 /** 선반 공구 (교수자가 정한 실제 공구) */
 export interface LatheToolDef {
@@ -58,6 +58,8 @@ export interface LatheToolDef {
   width?: number;
   /** 나사 바이트 날 각도 [deg] (threading 만, 기본 60°) */
   threadAngleDeg?: number;
+  /** 보링 바 지름 [mm] (boring 만). 이보다 작은 구멍에는 들어가지 못한다 */
+  barDiameter?: number;
   /**
    * 외경 바이트 부절삭날(몸통 쪽 날)의 여유각 [deg] (turning 만). 없으면 0 = 평평한 바닥 날.
    * 클수록 내려가는 경사(오목 형상)를 깎을 수 있다. 예: 35° 인서트 + 93° 홀더 ≈ 52°

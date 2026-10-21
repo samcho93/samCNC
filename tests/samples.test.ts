@@ -9,7 +9,7 @@ import { demoMachineSetup, demoSimSetup } from '../src/core/demo';
 import { analyzeProgram } from '../src/core/pipeline';
 import { demoLatheSetup, demoLatheSimSetup } from '../src/core/lathe/demo';
 import { analyzeLatheProgram } from '../src/core/lathe/pipeline';
-import { OUTER_ROW } from '../src/core/lathe/sim/profile';
+import { INNER_ROW, OUTER_ROW } from '../src/core/lathe/sim/profile';
 
 /** 테스트 속도를 위해 격자를 조금 키운다 */
 const TEST_CELL_MM = 0.5;
@@ -46,6 +46,21 @@ describe('정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
     expect(r.sim.collisions).toEqual([]);
     expect(r.travel).toEqual([]);
     expect(r.sim.removedVolume).toBeGreaterThan(0);
+  });
+
+  it('36-multi-tool: 공구 14개를 바꿔 가며 쓰고, 탭은 G84 이송 = 피치 × 회전수', () => {
+    const s = sampleById('36-multi-tool');
+    expect(s?.source.match(/M06/g)).toHaveLength(14);
+    const tools = demoSimSetup().tools;
+    // 공구 교환마다 나눠서, 탭 공구 구간의 S 와 G84 의 F 를 본다
+    const taps = (s?.source.split(/\n(?=N\d+ T\d+ M06)/) ?? []).filter((c) => /N\d+ [^(\n]*G84/.test(c));
+    expect(taps).toHaveLength(2);
+    for (const c of taps) {
+      const t = Number(/T(\d+) M06/.exec(c)?.[1]);
+      const rpm = Number(/S(\d+) M03/.exec(c)?.[1]);
+      const f = Number(/G84[^\n]*F(\d+)/.exec(c)?.[1]);
+      expect(f).toBeCloseTo((tools[t]?.pitch ?? 0) * rpm, 6);
+    }
   });
 
   it('32-circle-boss: 보스 둘레 고리 부피 (반경 25~35, 깊이 5)', () => {
@@ -156,6 +171,18 @@ describe('선반 정상 예제: 진단·충돌 없이 끝까지 실행된다', (
     expect(radiusAt(r, -10)).toBeCloseTo(15, 1);
     expect(radiusAt(r, -30)).toBeCloseTo(20, 1);
     expect(radiusAt(r, -50)).toBeCloseTo(25, 3);
+  });
+
+  it('L28-multi-tool: 내경 Ø24 (보링), 외경 Ø46, 도피 홈 Ø36, 나사 골 ≈ Ø38, Z−40 에서 절단', () => {
+    const r = analyzeLathe('L28-multi-tool');
+    const p = r.profile;
+    const inner = (z: number): number => p.heights[INNER_ROW * p.nx + Math.floor((z - p.originX) / p.cell)] ?? Number.NaN;
+    expect(inner(-10)).toBeCloseTo(12, 1);
+    expect(radiusAt(r, -30)).toBeCloseTo(23, 1);
+    expect(radiusAt(r, -18.5)).toBeCloseTo(18, 1);
+    expect(radiusAt(r, -8)).toBeGreaterThan(18.9);
+    expect(radiusAt(r, -8)).toBeLessThan(19.9);
+    expect(radiusAt(r, -41.5)).toBeCloseTo(0, 3);
   });
 
   it('L02-taper-arc: 테이퍼 중간 Ø25 (Z−5)', () => {

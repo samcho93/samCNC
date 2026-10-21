@@ -41,7 +41,7 @@ const um = (mm: number): number => Math.max(1, Math.round(mm * 1000));
 const FACE_OVERRUN_DIA = 1.6;
 const DRILL_REENTRY = 0.5;
 
-const KIND_NAMES: Record<LatheToolDef['kind'], string> = { turning: '외경 바이트', drill: '드릴', grooving: '홈 바이트', threading: '나사 바이트' };
+const KIND_NAMES: Record<LatheToolDef['kind'], string> = { turning: '외경 바이트', drill: '드릴', grooving: '홈 바이트', threading: '나사 바이트', boring: '보링 바' };
 const NEED: Record<LatheOp['kind'], LatheToolDef['kind']> = { face: 'turning', profile: 'turning', groove: 'grooving', thread: 'threading', drill: 'drill' };
 
 export function generateLatheProgram(job: LatheCamJob, ctx: LatheGenerateContext): LatheCamResult {

@@ -52,10 +52,10 @@ interface Built {
  */
 export function latheToolParts(t: LatheToolDef): THREE.Object3D {
   const top = Math.max(t.offsetX / 2, SHANK_SECTION_MM);
-  const built = t.kind === 'drill' ? drill(t) : t.kind === 'threading' ? threading(top) : t.kind === 'grooving' ? grooving(t, top) : turning(t, top);
+  const built = t.kind === 'drill' ? drill(t) : t.kind === 'boring' ? boring(t) : t.kind === 'threading' ? threading(top) : t.kind === 'grooving' ? grooving(t, top) : turning(t, top);
   const g = new THREE.Group();
   g.add(...built.meshes);
-  if (t.kind !== 'drill' && t.kind !== 'threading') {
+  if (t.kind !== 'drill' && t.kind !== 'threading' && t.kind !== 'boring') {
     const [kr, kz] = TIP_VECTORS[t.tip] ?? [1, 1];
     const sx = kr < 0 ? -1 : 1;
     const sz = kz < 0 ? -1 : 1;
@@ -157,6 +157,33 @@ function threading(top: number): Built {
   screw.position.set((hgt * 2) / 3, tt / 2 + 0.6, 0);
   const shank = new THREE.Mesh(box(-SHANK_SECTION_MM / 2, SHANK_SECTION_MM / 2, hgt * 0.55, top, tt / 2 - SHANK_SECTION_MM, tt / 2), metal('blackOxide'));
   return { meshes: [insert, screw, shank] };
+}
+
+/**
+ * 내경 보링 바: 날 끝이 원점 (가상 인선 2 = 위 왼쪽), 둥근 바가 +Z 로 터렛까지, 끝에 작은 55° 인서트.
+ * 바 중심은 날 끝보다 아래(−x), 터렛 쪽 끝에서 홀더 블록이 터렛 면(top)까지 올라간다.
+ */
+function boring(t: LatheToolDef): Built {
+  const barR = (t.barDiameter ?? 16) / 2;
+  const top = t.offsetX / 2;
+  const cx = -barR * 1.1;
+  const len = Math.max(30, t.offsetZ - 10);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(barR, barR, len, 32), metal('blackOxide'));
+  bar.rotation.x = Math.PI / 2;
+  bar.position.set(cx, 0, len / 2 + 2);
+  // 인서트: 날 끝에서 −x·+z 로 펼쳐지는 작은 마름모 (윗면 = 주축 중심 높이)
+  const R = Math.max(t.noseRadius, 0.05);
+  const s = new THREE.Shape();
+  s.moveTo(0, R);
+  s.lineTo(6, 0.4);
+  s.lineTo(9, -5);
+  s.lineTo(3, -6);
+  s.lineTo(R * 0.3, -0.2);
+  s.absarc(R, R * 0.2, R, Math.PI * 1.1, Math.PI * 0.6, true);
+  const insert = new THREE.Mesh(extrude(s, 3), metal('insert'));
+  // 홀더 블록 (터렛 면까지)
+  const block = new THREE.Mesh(box(len - 28, len + 4, cx - barR - 4, top, -14, 14), metal('steel'));
+  return { meshes: [bar, insert, block] };
 }
 
 /** 트위스트 드릴: 날 끝이 원점, +Z 로 날부 → 슬리브 (터렛 면까지는 터렛 쪽에서 그린다) */

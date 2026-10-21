@@ -87,6 +87,7 @@ export function millSpec(store: ConfigStore, sink: MotionSink, material: Materia
         travel: setup.travel,
         tableTopZ: o.z + sim.stock.min.z,
         stock: { min: add(sim.stock.min), max: add(sim.stock.max) },
+        tools: sim.tools,
       });
     },
   };

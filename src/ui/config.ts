@@ -65,8 +65,9 @@ export class ConfigStore {
         const w = t.workOffsets?.[n];
         if (w && isVec(w)) s.workOffsets[n] = { x: w.x, y: w.y, z: w.z };
       }
-      if (t.lengthOffsets) replace(s.lengthOffsets, numbers(t.lengthOffsets));
-      if (t.radiusOffsets) replace(s.radiusOffsets, numbers(t.radiusOffsets));
+      // 저장된 표에 없는 번호(새로 들어온 공구)는 기본값을 남긴다
+      if (t.lengthOffsets) replace(s.lengthOffsets, { ...s.lengthOffsets, ...numbers(t.lengthOffsets) });
+      if (t.radiusOffsets) replace(s.radiusOffsets, { ...s.radiusOffsets, ...numbers(t.radiusOffsets) });
     } catch {
       // 저장된 값을 읽을 수 없으면 기본값을 쓴다
     }

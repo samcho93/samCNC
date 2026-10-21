@@ -179,7 +179,7 @@ describe('CAM 작업 → NC 프로그램 → 검사·모의 가공', () => {
     j.ops = [
       { ...newContourOp('a', 'EMPTY', [], 1, recommend(t1, material)) },
       { ...newContourOp('b', 'GAP', ['r1', 'r3'], 1, recommend(t1, material)) },
-      { ...newContourOp('c', 'NOTOOL', ['c1'], 9, recommend(t1, material)) },
+      { ...newContourOp('c', 'NOTOOL', ['c1'], 99, recommend(t1, material)) },
       { ...newContourOp('d', 'DEEP', ['c1'], 3, recommend(t3, material)), side: 'inside', depth: 25 },
     ];
     const codes = generateProgram(j, { tools, material }).diagnostics.map((d) => d.code);

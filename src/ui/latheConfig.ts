@@ -60,7 +60,7 @@ export class LatheConfigStore {
         if (w && typeof w.x === 'number' && typeof w.z === 'number') s.workOffsets[n] = { x: w.x, y: 0, z: w.z };
       }
       if (t.toolOffsets) {
-        for (const k of Object.keys(s.toolOffsets)) Reflect.deleteProperty(s.toolOffsets, k);
+        // 저장된 표에 없는 번호(새로 들어온 공구)는 기본값을 남긴다
         for (const [k, o] of Object.entries(t.toolOffsets)) {
           const n = Number(k);
           if (!Number.isInteger(n) || n <= 0) continue;

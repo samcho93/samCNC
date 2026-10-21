@@ -20,6 +20,7 @@ import circleBoss from './32-circle-boss.nc?raw';
 import hexBoss from './33-hex-boss.nc?raw';
 import boltCircle from './34-bolt-circle.nc?raw';
 import engraving from './35-engraving.nc?raw';
+import multiTool from './36-multi-tool.nc?raw';
 import syntaxErrors from './11-syntax-errors.nc?raw';
 import arcErrors from './12-arc-errors.nc?raw';
 import cycleErrors from './13-cycle-errors.nc?raw';
@@ -51,6 +52,7 @@ import latheBallEnd from './lathe/L24-ball-end.nc?raw';
 import latheMultiGroove from './lathe/L25-multi-groove.nc?raw';
 import latheKnob from './lathe/L26-knob.nc?raw';
 import latheTaperPin from './lathe/L27-taper-pin.nc?raw';
+import latheMultiTool from './lathe/L28-multi-tool.nc?raw';
 import latheErrors from './lathe/L11-lathe-errors.nc?raw';
 import latheChuckCrash from './lathe/L21-chuck-crash.nc?raw';
 import latheRapidCrash from './lathe/L22-rapid-crash.nc?raw';
@@ -203,6 +205,15 @@ export const SAMPLES: readonly Sample[] = [
     title: '문자 각인 "CNC"',
     description: '드릴 끝(118°)을 V 각인 공구처럼 써서 0.5mm 깊이로 글자를 새깁니다. 원호 G03 과 직선으로 글자를 만듭니다.',
     source: engraving,
+  },
+  {
+    machine: 'mill',
+    id: '36-multi-tool',
+    category: 'normal',
+    title: '공구 14개: 면삭·포켓·모따기·탭·리머',
+    description:
+      '정면 밀링 커터 D50 으로 면삭 → D16 포켓 황삭 → D6 벽 정삭(G41) → 모따기 → D3 홈 → 센터 드릴 → 탭 기초 구멍 → G84 탭 M6·M10 → 리머 기초 구멍 → G85 리머 D6·D10. 공구마다 회전수·이송이 왜 다른지, 탭은 왜 F = 피치 × S 인지 보세요.',
+    source: multiTool,
   },
   {
     machine: 'mill',
@@ -416,6 +427,15 @@ export const SAMPLES: readonly Sample[] = [
     title: '테이퍼 핀 (Ø20→Ø30)',
     description: '길이 40 에 지름 10 이 커지는 테이퍼(1/4)와 양쪽 모따기. 테이퍼 끝점 좌표를 직접 계산해 보세요.',
     source: latheTaperPin,
+  },
+  {
+    machine: 'lathe',
+    id: 'L28-multi-tool',
+    category: 'normal',
+    title: '공구 10개: 드릴·보링·나사·절단',
+    description:
+      '끝면 → 센터 드릴 → D10 → D20 드릴 → G71 황삭(R1.2) → G70 정삭 → 보링 바로 내경 Ø24 → 나사 도피 홈 → G76 M40×1.5 → 절단(길이 40). 드릴을 작은 것부터 키우는 까닭, 보링 바가 들어가려면 구멍이 얼마나 커야 하는지 생각해 보세요.',
+    source: latheMultiTool,
   },
   {
     machine: 'lathe',

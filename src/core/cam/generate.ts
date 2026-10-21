@@ -12,7 +12,7 @@
 
 import type { MaterialDef } from '../materials';
 import { CamCode, camMessage, type CamCodeValue, type MessageParams } from '../messages';
-import type { ToolDef, ToolTable } from '../sim/mill/tool';
+import { isHoleTool, type ToolDef, type ToolTable } from '../sim/mill/tool';
 import type { Diagnostic } from '../types';
 import { buildChain, orient, type Chain } from './chain';
 import { dist, endTangent, polar, segLength, segSweep, startTangent, type Entity, type P, type Seg } from './geometry';
@@ -68,8 +68,8 @@ export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
     if (reach !== undefined && reach > tool.fluteLength) {
       report(CamCode.DepthOverFlute, { op: op.name, depth: round3(reach), tool: op.tool, flute: tool.fluteLength });
     }
-    if (op.kind === 'drill' && tool.kind !== 'drill') report(CamCode.DrillNotDrillTool, { op: op.name, tool: op.tool });
-    if ((op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'face' || op.kind === 'surface-rough' || op.kind === 'surface-finish') && tool.kind === 'drill') report(CamCode.MillWithDrill, { op: op.name, tool: op.tool });
+    if (op.kind === 'drill' && !isHoleTool(tool.kind)) report(CamCode.DrillNotDrillTool, { op: op.name, tool: op.tool });
+    if ((op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'face' || op.kind === 'surface-rough' || op.kind === 'surface-finish') && isHoleTool(tool.kind)) report(CamCode.MillWithDrill, { op: op.name, tool: op.tool });
 
     w.comment(`${op.name} - T${two(op.tool)} ${tool.name ?? tool.kind}`);
     const first = plan.start;
@@ -106,7 +106,7 @@ function planOp(op: CamOp, entities: Entity[], tool: ToolDef, ctx: GenerateConte
     case 'contour':
       return planContour(op, entities, tool.diameter / 2, report);
     case 'drill':
-      return planDrill(op, entities, report);
+      return planDrill(op, entities, tool, report);
     case 'pocket':
       return planPocket(op, entities, tool, report);
     case 'face':
@@ -218,7 +218,7 @@ function emitSeg(w: GcodeWriter, s: Seg): void {
 
 // ───────────── 드릴 ─────────────
 
-function planDrill(op: DrillOp, entities: Entity[], report: Report): Plan | undefined {
+function planDrill(op: DrillOp, entities: Entity[], tool: ToolDef, report: Report): Plan | undefined {
   const pts: P[] = [];
   for (const e of entities) {
     if (e.kind === 'circle' || e.kind === 'arc') pts.push(e.c);
@@ -233,10 +233,12 @@ function planDrill(op: DrillOp, entities: Entity[], report: Report): Plan | unde
   return {
     start: first,
     emit: (w) => {
-      const cycle = op.peck > 0 ? 'G83' : 'G81';
+      // 탭 = G84 (이송 = 피치 × 회전수), 리머 = G85 (이송으로 빠짐), 드릴 = 펙이면 G83 아니면 G81
+      const cycle = tool.kind === 'tap' ? 'G84' : tool.kind === 'reamer' ? 'G85' : op.peck > 0 ? 'G83' : 'G81';
+      const peck = cycle === 'G83';
       order.forEach((p, i) => {
         if (i === 0) {
-          w.block('G99', cycle, X(p.x), Y(p.y), Z(-op.depth), `R${fmtR(op.retract)}`, op.peck > 0 ? `Q${fmtR(op.peck)}` : undefined, w.feed(op.feed));
+          w.block('G99', cycle, X(p.x), Y(p.y), Z(-op.depth), `R${fmtR(op.retract)}`, peck ? `Q${fmtR(op.peck)}` : undefined, w.feed(op.feed));
         } else w.block(X(p.x), Y(p.y));
       });
       w.block('G80');

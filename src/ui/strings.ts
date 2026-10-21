@@ -160,7 +160,7 @@ export const CTRL = {
   colLength: '길이 H',
   colRadius: '반경 D',
   toolListNote: '교수자가 정한 실제 공구입니다. 실제 공구 길이는 측정으로 확인하세요.',
-  toolKinds: { flat: '플랫 엔드밀', ball: '볼 엔드밀', bull: '불노즈 엔드밀', drill: '드릴', chamfer: '모따기' },
+  toolKinds: { flat: '플랫 엔드밀', ball: '볼 엔드밀', bull: '불노즈 엔드밀', drill: '드릴', chamfer: '모따기', tap: '탭', reamer: '리머', face: '정면 밀링 커터' },
   colKind: '종류',
   colDiameter: '지름',
   colFlute: '날 길이',
@@ -233,7 +233,7 @@ export const CTRL = {
   latheInputHintWork: '예: 공구 끝을 끝면에 대고 Z0. [측정] → 지금 위치가 Z0 이 되도록 작업 좌표계 Z 를 정합니다. X 는 직경값입니다. 소수점이 없으면 0.001mm 단위입니다.',
   latheInputHintTool: '측정: 외경을 깎은 뒤 지름을 재어 X45.2 [측정], 끝면에 대고 Z0. [측정] → 선택한 번호의 형상 보정 X(직경)·Z 를 정합니다. [입력] 은 X·Z·R·T(가상 인선 번호) 값을 그대로 넣습니다.',
   latheToolListNote: '교수자가 정한 실제 공구입니다. 보정값은 측정으로 직접 구해 보세요.',
-  latheToolKinds: { turning: '외경 바이트', drill: '드릴', grooving: '홈 바이트', threading: '나사 바이트' },
+  latheToolKinds: { turning: '외경 바이트', drill: '드릴', grooving: '홈 바이트', threading: '나사 바이트', boring: '보링 바' },
   collisionWhereManual: '수동 조작',
 } as const;
 

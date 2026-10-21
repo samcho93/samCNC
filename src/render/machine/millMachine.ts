@@ -8,6 +8,8 @@
  */
 
 import * as THREE from 'three';
+import { holderOf, type ToolTable } from '../../core/sim/mill/tool';
+import { toolPreview } from '../ToolModel';
 import type { Vec3 } from '../../core/types';
 import { disposeObject } from '../materials';
 import { revolve } from '../fluteGeometry';
@@ -22,6 +24,8 @@ export interface MillMachineOptions {
   tableTopZ: number;
   /** 소재 범위 (기계 좌표): 바이스를 그 둘레에 놓는다 */
   stock?: { min: Vec3; max: Vec3 };
+  /** 공구표: 매거진 포켓 n 번에 공구 Tn 을 꽂아 보여 준다 */
+  tools?: ToolTable;
 }
 
 const TABLE_THICKNESS = 70;
@@ -108,7 +112,7 @@ export class MillMachine implements MachineModel {
     this.world.add(this.head);
 
     // ── 공구 매거진 (컬럼 왼쪽, 원판형 24 포켓: 장식용. 일부 포켓에 공구가 꽂혀 있다)
-    this.world.add(magazine(-COLUMN_WIDTH / 2 - 150, THROAT + 120, max.z + 420));
+    this.world.add(magazine(-COLUMN_WIDTH / 2 - 150, THROAT + 120, max.z + 420, opts.tools ?? {}));
 
     // ── 판금 커버 (앞문·유리창, 지붕은 열어 둔다: 안이 보이게)
     const cx0 = -1100;
@@ -209,10 +213,11 @@ export class MillMachine implements MachineModel {
 /** 매거진 포켓 수·반경 */
 const MAG_POCKETS = 24;
 const MAG_RADIUS = 240;
-const COLORS_IN_POCKET = [0xd8b25a, 0xb9bec4, 0xd8b25a, 0x8fa3b8];
+/** 매거진 포켓 홀더 플랜지 쪽 끝에서 게이지 라인까지 [mm] */
+const POCKET_GAUGE_MM = 70;
 
-/** 원판형 공구 매거진: 원판 + 포켓마다 BT 계열 모양 홀더, 네 포켓 중 하나에 공구 */
-function magazine(x: number, y: number, z: number): THREE.Group {
+/** 원판형 공구 매거진: 원판 + 포켓마다 BT 계열 모양 홀더, 포켓 n 에 공구 Tn (공구표에 있는 것) */
+function magazine(x: number, y: number, z: number, tools: ToolTable): THREE.Group {
   const g = new THREE.Group();
   const disc = rod('cover', 'x', MAG_RADIUS + 40, x - 30, x + 30, y, z, 64);
   addEdges(disc, 20);
@@ -238,18 +243,17 @@ function magazine(x: number, y: number, z: number): THREE.Group {
     const a = (i * 2 * Math.PI) / MAG_POCKETS;
     const py = y + Math.cos(a) * MAG_RADIUS;
     const pz = z + Math.sin(a) * MAG_RADIUS;
-    const holder = new THREE.Mesh(holderGeom, holderMat);
-    holder.position.set(x - 30, py, pz);
-    g.add(holder);
-    if (i % 4 === 0) {
-      // 꽂혀 있는 공구 (엔드밀·드릴 모양 원기둥)
-      const color = COLORS_IN_POCKET[(i / 4) % COLORS_IN_POCKET.length] ?? 0xd8b25a;
-      const len = 40 + ((i * 7) % 30);
-      const r = 4 + ((i * 3) % 5);
-      const tool = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), new THREE.MeshStandardMaterial({ color, metalness: 0.85, roughness: 0.3 }));
-      tool.rotation.z = Math.PI / 2;
-      tool.position.set(x - 30 - 70 - len / 2, py, pz);
-      g.add(tool);
+    const tool = tools[i + 1];
+    if (tool) {
+      // 공구 (홀더 + 날부): 공구 축 −Z 를 −X 로 돌린다
+      const t = toolPreview(tool);
+      t.rotation.y = Math.PI / 2;
+      t.position.set(x - 30 - POCKET_GAUGE_MM + holderOf(tool).length, py, pz);
+      g.add(t);
+    } else {
+      const holder = new THREE.Mesh(holderGeom, holderMat);
+      holder.position.set(x - 30, py, pz);
+      g.add(holder);
     }
     // 포켓 번호판 (작은 어두운 판)
     const tag = new THREE.Mesh(new THREE.BoxGeometry(4, 16, 10), nutMat);

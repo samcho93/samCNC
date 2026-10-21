@@ -113,13 +113,20 @@ function fluteParams(tool: ToolDef, length: number): FluteParams {
     case 'chamfer':
       // 모따기 공구는 곧은 날
       return { radius, length, flutes: tool.flutes ?? 2, helixDeg: 0, tip: 'chamfer', pointAngleDeg: tool.pointAngleDeg ?? 90, tipRadius: (tool.tipDiameter ?? 0) / 2 };
+    case 'tap':
+      // 곧은 홈 3날, 끝 모따기
+      return { radius, length, flutes: tool.flutes ?? 3, helixDeg: 0, tip: 'chamfer', pointAngleDeg: 90, tipRadius: Math.max(0, radius - 0.65 * (tool.pitch ?? 1)) };
+    case 'reamer':
+      return { radius, length, flutes: tool.flutes ?? 6, helixDeg: 0, tip: 'chamfer', pointAngleDeg: 90, tipRadius: Math.max(0, radius - 0.2) };
+    case 'face':
+      return { radius, length, flutes: tool.flutes ?? 5, helixDeg: 0, tip: 'bull', cornerRadius: tool.cornerRadius ?? 0.8 };
   }
 }
 
 /** 날부 (공구 끝 z = −length) + 생크 (게이지 라인까지) */
 function cutter(tool: ToolDef): THREE.Mesh[] {
   const flute = Math.min(tool.fluteLength, tool.length);
-  const fluteMesh = new THREE.Mesh(fluteGeometry(fluteParams(tool, flute)), metal(tool.kind === 'drill' ? 'carbide' : 'coated'));
+  const fluteMesh = new THREE.Mesh(fluteGeometry(fluteParams(tool, flute)), metal(tool.kind === 'drill' || tool.kind === 'reamer' ? 'carbide' : tool.kind === 'tap' ? 'steel' : 'coated'));
   fluteMesh.position.z = -tool.length;
   const parts = [fluteMesh];
   const shank = tool.length - flute;
@@ -137,6 +144,14 @@ function cutter(tool: ToolDef): THREE.Mesh[] {
     parts.push(new THREE.Mesh(g, metal('carbide', THREE.DoubleSide)));
   }
   return parts;
+}
+
+/** 매거진에 꽂힌 공구 (홀더 + 공구). 기준 = 게이지 라인, 공구는 −Z 쪽 */
+export function toolPreview(tool: ToolDef): THREE.Group {
+  const g = new THREE.Group();
+  const holder = holderOf(tool);
+  g.add(holderMesh(holder.diameter, holder.length, tool.diameter / 2), ...cutter(tool));
+  return g;
 }
 
 /** 콜릿 홀더: 너트(아래) → 몸통 → V 홈 플랜지(위). 아래면 = 게이지 라인 */

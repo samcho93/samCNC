@@ -117,8 +117,10 @@ export function millToolInfo(tools: ToolTable): (n: number) => ToolInfo | undefi
   return (n) => {
     const t = tools[n];
     if (!t) return undefined;
-    const flutes = t.flutes ?? (t.kind === 'ball' || t.kind === 'drill' ? 2 : 4);
-    return { category: t.kind === 'drill' ? 'drill' : 'endmill', diameter: t.diameter, flutes, label: toolLabel(n) };
+    const flutes = t.flutes ?? (t.kind === 'ball' || t.kind === 'drill' ? 2 : t.kind === 'face' ? 5 : 4);
+    // 탭은 이송 = 피치 × 회전수 로 정해지므로 나사처럼 조건 확인에서 뺀다. 리머는 드릴 범위로 본다
+    const category: ToolCategory = t.kind === 'tap' ? 'thread' : t.kind === 'drill' || t.kind === 'reamer' ? 'drill' : 'endmill';
+    return { category, diameter: t.diameter, flutes, label: toolLabel(n) };
   };
 }
 

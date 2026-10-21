@@ -168,6 +168,7 @@ function cutToolOf(def: LatheToolDef): LatheCutTool {
     return { kind: 'thread', halfAngleRad: half, halfWidth: THREAD_INSERT_HALF_WIDTH_MM };
   }
   const tv = tipVector(def.tip, def.noseRadius);
+  if (def.kind === 'boring') return { kind: 'boring', noseRadius: def.noseRadius, tipToCenter: { r: tv.x, z: tv.z }, bodyLength: BORING_INSERT_BODY_MM };
   // 몸통은 인선 중심에서 가상 인선점 반대쪽으로 뻗는다 (가상 인선 3: +Z, 4: −Z)
   const [, kz] = TIP_VECTORS[def.tip] ?? [0, 0];
   const bodyZ = kz > 0 ? 1 : kz < 0 ? -1 : 0;
@@ -179,5 +180,7 @@ function cutToolOf(def: LatheToolDef): LatheCutTool {
 }
 
 const DEFAULT_THREAD_ANGLE_DEG = 60;
+/** 보링 인서트 몸통 날 길이 [mm] */
+const BORING_INSERT_BODY_MM = 4;
 /** 나사 인서트의 절반 폭 [mm] (V 날이 닿을 수 있는 범위) */
 const THREAD_INSERT_HALF_WIDTH_MM = 3;

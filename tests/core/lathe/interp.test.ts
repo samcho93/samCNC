@@ -39,7 +39,7 @@ describe('선반 인터프리터: 좌표', () => {
   });
 
   it(`${InterpCode.OffsetNumberUndefined}: 등록되지 않은 보정 번호`, () => {
-    expect(run('G21 G99\nT0808\nG00 X50.\nM30').diagnostics.map((d) => d.code)).toEqual([InterpCode.OffsetNumberUndefined]);
+    expect(run('G21 G99\nT1313\nG00 X50.\nM30').diagnostics.map((d) => d.code)).toEqual([InterpCode.OffsetNumberUndefined]);
   });
 
   it('G50 X Z: 지금 위치를 지정 좌표로', () => {
