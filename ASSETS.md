@@ -16,3 +16,4 @@
 - 금속 재질의 환경 조명은 Three.js 예제의 `RoomEnvironment`(three 패키지에 포함, MIT)를 코드에서 생성해 씁니다. 별도 이미지 파일은 없습니다.
 - 조작반·MDI 키 배치는 Fanuc 0i 계열 컨트롤러와 일반적인 CNC 기계 조작반 배치를 따릅니다(프로젝트 규칙: 배치 재현 허용, 상표·로고 표시 금지). 화면 그림·글꼴·아이콘은 모두 이 프로젝트에서 만든 것입니다.
 - CAM 의 영역·오프셋 계산은 **Clipper 6.4.2** (Angus Johnson, JavaScript 이식 `clipper-lib`, Boost Software License 1.0) 라이브러리를 씁니다. 라이선스 전문은 `node_modules/clipper-lib/clipper.js` 머리말에 있으며 빌드 결과물에 함께 들어갑니다.
+- `public/guide/img/*.jpg`, `public/guide/brochure.pdf`: 이 프로그램 화면을 직접 캡처한 사용법·브로셔 이미지 (프로젝트 자체). 사용법·브로셔 글꼴은 Google Fonts 의 IBM Plex Sans KR · IBM Plex Mono · Black Han Sans (SIL Open Font License), 오프라인이면 시스템 글꼴로 보입니다.

@@ -91,7 +91,7 @@ export class PathViewer {
     this.workOrigin.add(this.grid, new THREE.AxesHelper(20));
     this.sun.position.set(0.4, -0.6, 1);
     this.scene.add(this.ambient, this.sun);
-    // 금속 재질(공구·홀더)용 환경 조명. 램버트 재질(소재)에는 영향이 없다
+    // 금속 재질(공구·홀더)용 환경 조명. 소재 재질은 add() 에서 약한 세기로 따로 받는다 (applyEnvIntensity)
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), ENVIRONMENT_BLUR).texture;
     pmrem.dispose();
@@ -163,6 +163,23 @@ export class PathViewer {
     this.requestRender();
   }
 
+  /**
+   * 장면 환경광(scene.environment)은 재질의 envMapIntensity 를 보지 않는다. 세기를 따로 정한 재질
+   * (userData.envIntensity, 예: 소재)에는 환경 맵을 직접 달아 그 세기로 받게 한다.
+   */
+  private applyEnvIntensity(object: THREE.Object3D): void {
+    object.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const k = (m as THREE.Material).userData.envIntensity as number | undefined;
+        if (k === undefined || !(m instanceof THREE.MeshStandardMaterial)) continue;
+        m.envMap = this.scene.environment;
+        m.envMapIntensity = k;
+        m.needsUpdate = true;
+      }
+    });
+  }
+
   removeWorld(object: THREE.Object3D): void {
     this.worldGroup.remove(object);
     this.requestRender();
@@ -215,6 +232,7 @@ export class PathViewer {
   /** 소재·공구 같은 물체를 장면에 넣는다 */
   add(object: THREE.Object3D): void {
     this.extraGroup.add(object);
+    this.applyEnvIntensity(object);
     if (this.studio) enableShadows(object);
     this.applySection(object);
     this.requestRender();

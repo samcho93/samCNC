@@ -12,7 +12,7 @@ import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
 import { disposeObject } from './materials';
-import type { StockColors } from './StockMesh';
+import { stockMaterial, type StockColors } from './StockMesh';
 import { THEME } from './theme';
 
 /** 둘레 분할 수 (저사양 PC 고려) */
@@ -34,7 +34,7 @@ const JAW_SPEED_MM_S = 24;
 export class LatheStockMesh {
   readonly object = new THREE.Group();
   private readonly heights: Float32Array;
-  private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+  private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly chuck: THREE.Group;
   /** 조 3개 (각자 바깥 방향 단위 벡터) */
   private readonly jaws: { group: THREE.Group; dir: THREE.Vector2 }[];
@@ -121,7 +121,7 @@ export class LatheStockMesh {
     return [this.heights[nx + i] ?? 0, originX + (i + 0.5) * cell];
   }
 
-  private build(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> {
+  private build(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
     const n = this.profileCount;
     const ring = SEGMENTS + 1;
     const count = n * ring;
@@ -143,7 +143,7 @@ export class LatheStockMesh {
       }
     }
     geom.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geom, stockMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     this.writeTo(geom, 0, this.grid.nx - 1);
     geom.computeBoundingSphere();
     return mesh;

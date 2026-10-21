@@ -31,6 +31,7 @@ export const STRINGS = {
   selectedBlock: (line: number, text: string): string => `${line}줄: ${text}`,
   noSelection: '블록을 선택하세요.',
 
+  guideButton: '사용법',
   infoButton: '정보',
   infoTitle: '이 프로그램에 대하여',
   infoBody: [

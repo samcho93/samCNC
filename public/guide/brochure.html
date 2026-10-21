@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>가상 CNC 트레이너 소개</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  /* 레이아웃: A4 도면 두 장. 테두리 틀 + 오른쪽 아래 표제란, 치수선·지시선으로 화면 부분을 가리킨다. 인쇄용 밝은 한 가지 색감 */
+  :root {
+    --paper: #f2f4f2;
+    --sheet: #fbfcfb;
+    --ink: #13202a;
+    --steel: #5f6d78;
+    --rule: #c7cfd2;
+    --teal: #0e8a80;
+    --dim: #c47d14;
+    --screen: #1b1f24;
+    --font-display: 'Black Han Sans', 'IBM Plex Sans KR', 'Malgun Gothic', sans-serif;
+    --font-body: 'IBM Plex Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'D2Coding', Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.65 var(--font-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .stack { display: grid; gap: 32px; padding-block: 32px 48px; justify-items: center; }
+  .sheet {
+    position: relative;
+    width: 100%;
+    max-width: 880px;
+    background: var(--sheet);
+    border: 1px solid var(--rule);
+    box-shadow: 0 1px 2px rgba(19, 32, 42, 0.06), 0 12px 30px rgba(19, 32, 42, 0.08);
+    padding: 22px;
+  }
+  /* 도면 테두리 + 구역 표시 */
+  .frame { border: 2px solid var(--ink); padding: 26px 28px 0; position: relative; min-height: 100%; display: grid; gap: 22px; }
+  .zones { position: absolute; inset: -14px 0 auto; display: flex; justify-content: space-around; font: 10px var(--font-mono); color: var(--steel); pointer-events: none; }
+  .eyebrow { font: 500 12px var(--font-mono); letter-spacing: 0.14em; color: var(--teal); text-transform: uppercase; }
+  h1 { font: 400 clamp(40px, 7vw, 68px)/1.02 var(--font-display); margin: 6px 0 10px; letter-spacing: -0.01em; text-wrap: balance; }
+  .sub { font-size: 17px; max-width: 46ch; color: var(--ink); margin: 0; }
+  h2 { font: 400 26px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+  h3 { font-size: 16px; margin: 0 0 4px; }
+  p { margin: 0; }
+  .muted { color: var(--steel); }
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: end; }
+  .mark { width: 54px; height: 54px; transform: rotate(45deg) scale(0.75); border-radius: 10px; background: linear-gradient(135deg, #4fd9cb, var(--teal) 55%, #13627a); box-shadow: 0 6px 18px rgba(14, 138, 128, 0.35); }
+
+  /* 큰 화면 + 지시선 */
+  .hero { position: relative; }
+  .hero img { display: block; width: 100%; height: auto; border: 1px solid var(--ink); background: var(--screen); }
+  .callouts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+  .callout { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 13.5px; }
+  .callout b { display: block; font-size: 14px; }
+  .pin { width: 24px; height: 24px; border: 1.5px solid var(--dim); border-radius: 50%; font: 500 12px/21px var(--font-mono); text-align: center; color: var(--dim); background: var(--sheet); }
+  .hero .pin { position: absolute; transform: translate(-50%, -50%); box-shadow: 0 0 0 3px rgba(251, 252, 251, 0.85); }
+  .hero .pin::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1.5px; height: 18px; background: var(--dim); }
+
+  /* 치수선이 달린 수치 줄 */
+  .dims { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+  .dim { padding: 12px 10px 10px; border-left: 1px solid var(--rule); position: relative; }
+  .dim:first-child { border-left: 0; }
+  .dim .v { font: 400 30px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .dim .v small { font: 500 13px var(--font-body); margin-left: 3px; color: var(--steel); }
+  .dim .l { font-size: 12.5px; color: var(--steel); margin-top: 6px; line-height: 1.45; }
+  .dim::before { content: ''; position: absolute; left: 10px; right: 10px; top: 4px; height: 0; border-top: 1px solid var(--dim); }
+  .dim::after { content: ''; position: absolute; left: 10px; right: 10px; top: 1px; height: 6px; border-left: 1px solid var(--dim); border-right: 1px solid var(--dim); }
+
+  .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 26px; }
+  .feat { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: start; min-width: 0; }
+  .feat img { width: 84px; height: 84px; object-fit: cover; border: 1px solid var(--ink); background: var(--screen); }
+  .feat p { font-size: 13.5px; color: var(--steel); }
+  .code { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink); background: #e9eeee; padding: 0 4px; border-radius: 3px; }
+
+  /* 표제란 */
+  .titleblock { display: grid; grid-template-columns: 1.4fr 1fr 0.7fr 0.6fr; border-top: 2px solid var(--ink); margin: 6px -28px 0; font-size: 11.5px; }
+  .titleblock div { padding: 6px 10px; border-left: 1px solid var(--ink); min-width: 0; }
+  .titleblock div:first-child { border-left: 0; }
+  .titleblock span { display: block; font: 10px var(--font-mono); color: var(--steel); letter-spacing: 0.08em; }
+  .titleblock b { font-weight: 500; font-family: var(--font-mono); font-size: 12.5px; }
+
+  /* 2쪽 */
+  .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; counter-reset: f; }
+  .step { min-width: 0; display: grid; gap: 8px; align-content: start; }
+  .step img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: center; border: 1px solid var(--ink); background: var(--screen); max-width: 100%; }
+  .step .k { display: flex; gap: 8px; align-items: baseline; }
+  .step .k::before { counter-increment: f; content: counter(f); font: 400 22px/1 var(--font-display); color: var(--teal); }
+  .step p { font-size: 13px; color: var(--steel); }
+  .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; min-width: 0; }
+  .gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 11; object-fit: cover; border: 1px solid var(--ink); background: var(--screen); }
+  .gallery figcaption { font-size: 12.5px; color: var(--steel); margin-top: 6px; }
+  .spec-wrap { overflow-x: auto; }
+  table.spec { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .spec th { text-align: left; width: 22%; font-weight: 500; padding: 7px 10px 7px 0; vertical-align: top; color: var(--steel); border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  .spec td { padding: 7px 0; border-bottom: 1px solid var(--rule); }
+  .two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .start { border: 1.5px solid var(--teal); padding: 14px 16px; display: grid; gap: 8px; }
+  .start .code { font-size: 13px; }
+  .fine { font-size: 11.5px; color: var(--steel); }
+
+  @media (max-width: 720px) {
+    .sheet { padding: 10px; }
+    .frame { padding: 20px 16px 0; }
+    .titleblock { margin: 6px -16px 0; grid-template-columns: 1fr 1fr; }
+    .titleblock div:nth-child(3) { border-left: 0; }
+    .titleblock div:nth-child(n+3) { border-top: 1px solid var(--ink); }
+    .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dim:nth-child(odd) { border-left: 0; }
+    .dim:nth-child(n+3) { border-top: 1px solid var(--rule); }
+    .features, .two, .gallery, .callouts { grid-template-columns: minmax(0, 1fr); }
+    .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .head { grid-template-columns: minmax(0, 1fr); }
+    .mark { display: none; }
+  }
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { background: #fff; padding: 0; }
+    .stack { padding: 0; gap: 0; }
+    .sheet { box-shadow: none; border: 0; max-width: none; width: 210mm; height: 297mm; padding: 9mm; break-after: page; overflow: hidden; }
+    .frame { height: 100%; align-content: start; }
+  }
+</style>
+</head>
+<body>
+<div class="stack">
+
+  <!-- 1 쪽 -->
+  <article class="sheet" aria-label="소개 1쪽">
+    <div class="frame">
+      <div class="zones" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span></div>
+      <div class="head">
+        <div>
+          <div class="eyebrow">교육용 CNC 시뮬레이터 · 머시닝센터 · CNC 선반</div>
+          <h1>가상 CNC 트레이너</h1>
+          <p class="sub">G 코드를 쓰고, 검사하고, 깎아 보고, 기계 조작반을 직접 돌려 봅니다. CAM 으로 형상에서 프로그램까지. 설치 없이 브라우저에서.</p>
+        </div>
+        <div class="mark" aria-hidden="true"></div>
+      </div>
+
+      <div class="hero">
+        <img src="img/05-controller.jpg" alt="가상 컨트롤러 화면: 표시 장치와 키패드, 3D 머시닝센터, 기계 조작반" width="2160" height="1350">
+        <span class="pin" style="left:14%;top:30%">1</span>
+        <span class="pin" style="left:50%;top:48%">2</span>
+        <span class="pin" style="left:86%;top:16%">3</span>
+      </div>
+      <div class="callouts">
+        <div class="callout"><span class="pin">1</span><div><b>표시 장치 · MDI 키패드</b>POS·PROG·OFS/SET 화면, 프로그램 편집과 보정 입력</div></div>
+        <div class="callout"><span class="pin">2</span><div><b>3D 기계</b>테이블·주축·매거진 24 포켓, 절삭유와 공구 회전까지</div></div>
+        <div class="callout"><span class="pin">3</span><div><b>조작반</b>모드 스위치, 오버라이드, 조그·핸들, 비상 정지</div></div>
+      </div>
+
+      <div class="dims" aria-label="주요 수치">
+        <div class="dim"><div class="v">2<small>종</small></div><div class="l">머시닝센터 3축 · CNC 선반 2축</div></div>
+        <div class="dim"><div class="v">24<small>+12</small></div><div class="l">매거진 포켓 · 터렛 스테이션 모두 공구 장착</div></div>
+        <div class="dim"><div class="v">52<small>개</small></div><div class="l">예제 프로그램 (정상 · 오류 찾기 · 충돌)</div></div>
+        <div class="dim"><div class="v">6<small>종</small></div><div class="l">소재별 색과 권장 절삭 조건</div></div>
+        <div class="dim"><div class="v">0<small>설치</small></div><div class="l">브라우저 · 오프라인은 run.bat</div></div>
+      </div>
+
+      <div class="features">
+        <div class="feat"><img src="img/02-errors-list.jpg" alt="" width="846" height="1238"><div><h3>작성과 검사</h3><p>입력할 때마다 문법·실행 검사. 오류마다 줄, 코드(<span class="code">E-SYN</span> · <span class="code">W-CHK</span> …), 원인과 고치는 방법을 보여 줍니다.</p></div></div>
+        <div class="feat"><img src="img/01-editor-result.jpg" alt="" width="1269" height="1238"><div><h3>모의 가공 · 충돌</h3><p>높이맵으로 소재가 깎이는 모습을 재생. 급속 충돌, 생크·홀더 접촉, 척 충돌, 이송 한계를 그 블록에서 멈춰 알려 줍니다.</p></div></div>
+        <div class="feat"><img src="img/06-handle-pendant.jpg" alt="" width="345" height="690"><div><h3>가상 컨트롤러</h3><p>원점 복귀, 조그, 휴대용 핸들(100칸 · ×1/×10/×100), MDI, 자동 운전, 공구 보정 측정. 인터록도 실제처럼.</p></div></div>
+        <div class="feat"><img src="img/10-cam.jpg" alt="" width="2160" height="1350"><div><h3>CAM</h3><p>2.5D 면삭·윤곽·포켓·모따기·드릴·탭, STL 3D 황삭·정삭, 선반 G71·G70·홈·나사. 만든 프로그램은 바로 검사·모의 가공.</p></div></div>
+      </div>
+
+      <div class="titleblock">
+        <div><span>품명</span><b>가상 CNC 트레이너</b></div>
+        <div><span>도번</span><b>VCT-BR-01</b></div>
+        <div><span>척도</span><b>NTS</b></div>
+        <div><span>시트</span><b>1 / 2</b></div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 2 쪽 -->
+  <article class="sheet" aria-label="소개 2쪽">
+    <div class="frame">
+      <div class="zones" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span></div>
+      <div>
+        <div class="eyebrow">수업 흐름</div>
+        <h2>프로그램 한 장이 기계에서 돌기까지</h2>
+      </div>
+      <div class="flow">
+        <div class="step"><img src="img/01-editor.jpg" alt="NC 에디터" width="2160" height="1350"><div class="k"><h3>작성</h3></div><p>예제를 열거나 직접 씁니다. Fanuc 0i 계열 호환 문법.</p></div>
+        <div class="step"><img src="img/03-crash.jpg" alt="충돌 확인" width="2160" height="1350"><div class="k"><h3>검증</h3></div><p>진단·모의 가공·충돌 확인으로 실수를 먼저 잡습니다.</p></div>
+        <div class="step"><img src="img/06-handle.jpg" alt="핸들 모드" width="2160" height="1350"><div class="k"><h3>조작</h3></div><p>원점 복귀 → 보정 측정 → 싱글 블록으로 자동 운전.</p></div>
+        <div class="step"><img src="img/11-cam3d.jpg" alt="CAM 3D" width="2160" height="1350"><div class="k"><h3>CAM</h3></div><p>형상·STL 에서 경로를 만들어 다시 1 번으로.</p></div>
+      </div>
+
+      <div class="gallery">
+        <figure><img src="img/09-lathe-section.jpg" alt="선반 단면 보기: 보링·나사·절단" width="1269" height="1238"><figcaption>선반: 드릴 → 보링 바 Ø24 → G76 M40×1.5 → 절단. 공구 10개를 쓰는 예제</figcaption></figure>
+        <figure><img src="img/10-cam-result.jpg" alt="CAM 결과" width="1269" height="1238"><figcaption>CAM 으로 만든 면삭 · 윤곽 · 섬 포켓 · 모따기 · 드릴</figcaption></figure>
+        <figure><img src="img/12-cam-lathe.jpg" alt="선반 CAM" width="2160" height="1350"><figcaption>선반 CAM: 반단면 형상과 G71 경로</figcaption></figure>
+      </div>
+
+      <div class="two">
+        <div class="spec-wrap">
+          <table class="spec">
+            <tbody>
+              <tr><th>문법</th><td>Fanuc 0i 계열 호환 (선반 G 코드 체계 A), 블록 번호·주석·서브프로그램 <span class="code">M98</span></td></tr>
+              <tr><th>머시닝센터</th><td><span class="code">G41/42</span> 반경 보정, <span class="code">G43</span> 길이 보정, <span class="code">G68</span> 회전, <span class="code">G73 G81~G85</span> 고정 사이클, G54~G59</td></tr>
+              <tr><th>CNC 선반</th><td><span class="code">G71 G72 G73 G70</span> 복합 사이클, <span class="code">G75</span> 홈, <span class="code">G76 G32</span> 나사, <span class="code">G96/G50</span>, 인선 R 보정</td></tr>
+              <tr><th>공구</th><td>정면 밀링 · 엔드밀 · 볼 · 불노즈 · 센터 드릴 · 드릴 · 탭 · 리머 · 모따기 / 외경 · 보링 · 홈 · 절단 · 나사 · 드릴</td></tr>
+              <tr><th>CAM</th><td>DXF 가져오기·저장, 2.5D 작업 5종, STL 3D 황삭·정삭, 선반 5종, 회전체 STL → 외경 형상</td></tr>
+              <tr><th>환경</th><td>최신 크롬·엣지 (WebGL). 작업은 브라우저에 저장</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="start">
+          <div class="eyebrow">시작하기</div>
+          <p><b>웹에서</b> 주소를 열면 바로 시작합니다.</p>
+          <p><b>실습실 PC</b> 폴더의 <span class="code">run.bat</span> 을 두 번 클릭합니다.</p>
+          <p><b>사용법</b> 같은 폴더의 <span class="code">guide/</span> 에 화면 캡처가 든 튜토리얼 13장이 있습니다.</p>
+          <p class="fine">교육용 시뮬레이터입니다. 실제 기계용 NC 프로그램의 최종 검증 도구가 아닙니다. 화면의 조작반 배치는 일반적인 CNC 조작반을 따랐으며 상표·로고는 쓰지 않습니다.</p>
+        </div>
+      </div>
+
+      <div class="titleblock">
+        <div><span>품명</span><b>가상 CNC 트레이너</b></div>
+        <div><span>도번</span><b>VCT-BR-01</b></div>
+        <div><span>척도</span><b>NTS</b></div>
+        <div><span>시트</span><b>2 / 2</b></div>
+      </div>
+    </div>
+  </article>
+</div>
+</body>
+</html>

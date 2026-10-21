@@ -20,11 +20,23 @@ export interface StockColors {
 /** 옆면은 윗면보다 조금 어둡게 */
 const SIDE_SHADE = 0.82;
 
+/**
+ * 소재 재질: 금속 가공면처럼 조금 거친 PBR. 화면의 실내 환경광(RoomEnvironment)은 천장 조명이 아주 밝아
+ * 그대로 받으면 윗면이 하얗게 떠서 깎인 모양이 보이지 않는다 → 환경광을 조금만 받는다.
+ */
+const STOCK_ENV_INTENSITY = 0.18;
+export function stockMaterial(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.18, ...p });
+  // 장면 환경광은 재질 세기를 무시하므로, 보기 화면이 이 값으로 환경 맵을 직접 단다 (PathViewer.add)
+  m.userData.envIntensity = STOCK_ENV_INTENSITY;
+  return m;
+}
+
 export class StockMesh {
   readonly object = new THREE.Group();
   private readonly heights: Float32Array;
-  private readonly top: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
-  private readonly skirt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
+  private readonly top: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private readonly skirt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly uncut: THREE.Color;
   private readonly cut: THREE.Color;
   private readonly side: THREE.Color;
@@ -97,7 +109,7 @@ export class StockMesh {
     return this.heights[cj * nx + ci] ?? this.grid.bottom;
   }
 
-  private buildTop(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> {
+  private buildTop(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
     const { nx, ny } = this.grid;
     const n = nx * ny;
     const pos = new Float32Array(n * 3);
@@ -127,7 +139,7 @@ export class StockMesh {
       }
     }
     geom.setIndex(new THREE.BufferAttribute(index, 1));
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const mesh = new THREE.Mesh(geom, stockMaterial({ vertexColors: true }));
     this.writeTop(mesh.geometry, { i0: 0, j0: 0, i1: nx - 1, j1: ny - 1 });
     geom.computeBoundingSphere();
     return mesh;
@@ -188,7 +200,7 @@ export class StockMesh {
     return pts;
   }
 
-  private buildSkirt(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial> {
+  private buildSkirt(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
     const per = this.perimeter();
     const n = per.length;
     const geom = new THREE.BufferGeometry();
@@ -200,7 +212,7 @@ export class StockMesh {
       index.push(a, a + 1, b + 1, a, b + 1, b);
     }
     geom.setIndex(index);
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: this.side, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geom, stockMaterial({ color: this.side, side: THREE.DoubleSide }));
     this.writeSkirt(geom);
     return mesh;
   }
@@ -227,7 +239,7 @@ export class StockMesh {
     const w = (nx - 1) * cell;
     const h = (ny - 1) * cell;
     const geom = new THREE.PlaneGeometry(w, h);
-    const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: this.side, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geom, stockMaterial({ color: this.side, side: THREE.DoubleSide }));
     mesh.position.set(this.x(0) + w / 2, this.y(0) + h / 2, bottom);
     return mesh;
   }

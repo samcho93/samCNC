@@ -64,7 +64,13 @@ export function mountApp(root: HTMLElement): void {
     b.classList.toggle('active', k === kind);
     machines.append(b);
   }
-  header.append(title, machines, tabs, infoBtn);
+  // 화면 캡처가 든 사용법·튜토리얼 (새 탭)
+  const guideLink = h('a', 'btn');
+  guideLink.href = './guide/';
+  guideLink.target = '_blank';
+  guideLink.rel = 'noopener';
+  guideLink.textContent = STRINGS.guideButton;
+  header.append(title, machines, tabs, guideLink, infoBtn);
 
   // 왼쪽: 에디터 + 검사 결과
   const left = h('section', 'panel panel-left');

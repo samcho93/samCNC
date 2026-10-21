@@ -35,8 +35,9 @@ export const MATERIALS: Record<MaterialKey, MaterialDef> = {
   AL6061: {
     key: 'AL6061',
     name: '알루미늄 (AL6061)',
-    color: 0xd3d8dc,
-    cutColor: 0xeef3f6,
+    // 아주 밝으면 조명에 하얗게 떠서 깎인 모양이 안 보인다: 한 단계 어둡게
+    color: 0xaab2b9,
+    cutColor: 0xb6bec6,
     endmill: { vc: [150, 600], feed: [0.03, 0.15] },
     drill: { vc: [50, 150], feed: [0.01, 0.04] },
     turn: { vc: [200, 800], feed: [0.05, 0.4] },
