@@ -163,7 +163,7 @@ export class HandPendant {
     target.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      target.setPointerCapture(e.pointerId);
+      capture(target, e.pointerId);
       this.lastPointerAngle = this.pointerAngle(e);
       this.element.classList.add('turning');
     });
@@ -225,7 +225,7 @@ export class HandPendant {
     grip.addEventListener('pointerdown', (e) => {
       const ev = e as PointerEvent;
       ev.preventDefault();
-      (grip as SVGElement).setPointerCapture(ev.pointerId);
+      capture(grip as SVGElement, ev.pointerId);
       this.move = { x: ev.clientX, y: ev.clientY, left: this.element.offsetLeft, top: this.element.offsetTop };
     });
     grip.addEventListener('pointermove', (e) => {
@@ -244,6 +244,15 @@ export class HandPendant {
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
+  }
+}
+
+/** 포인터 잡기 (펜·합성 포인터처럼 잡을 수 없는 포인터면 그냥 둔다) */
+function capture(el: Element, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // 잡지 못해도 같은 요소 위에서는 이동 이벤트가 온다
   }
 }
 

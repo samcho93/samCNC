@@ -61,7 +61,7 @@
   .doc-no b { color: var(--ink); font-weight: 500; }
   nav.toc { position: sticky; top: 24px; align-self: start; font-size: 14px; line-height: 1.5; }
   nav.toc h2 { font-size: 12px; letter-spacing: 0.12em; color: var(--muted); margin: 0 0 10px; font-weight: 500; }
-  nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: t; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: t -1; }
   nav.toc li a { display: grid; grid-template-columns: 2.2em 1fr; padding: 5px 8px; border-radius: 4px; color: var(--ink); text-decoration: none; }
   nav.toc li a::before { counter-increment: t; content: counter(t, decimal-leading-zero); font-family: var(--font-mono); color: var(--muted); font-size: 12px; padding-top: 2px; }
   nav.toc li a:hover { background: var(--accent-soft); }
@@ -117,6 +117,7 @@
   <nav class="toc" aria-label="목차">
     <h2>목차</h2>
     <ol>
+      <li><a href="#video">동영상으로 보기</a></li>
       <li><a href="#start">시작하기</a></li>
       <li><a href="#editor">예제로 모의 가공</a></li>
       <li><a href="#errors">오류 찾기</a></li>
@@ -135,6 +136,12 @@
   </nav>
 
   <main>
+    <section id="video">
+      <h2 class="sec"><span class="n">00</span>동영상으로 보기</h2>
+      <p class="lead">머시닝센터 NC 에디터 → 오류·충돌 → 가상 컨트롤러·핸들 → CNC 선반 → CAM 까지 실제 동작을 3분에 담았습니다 (배경 음악만, 설명 음성 없음).</p>
+      <figure><video controls preload="metadata" poster="img/demo-poster.jpg" style="display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#11161b" width="1920" height="1080"><source src="demo.mp4" type="video/mp4"></video><figcaption><b>동영상</b>1920×1080 · 3분 14초</figcaption></figure>
+    </section>
+
     <section id="start">
       <h2 class="sec"><span class="n">01</span>시작하기</h2>
       <p class="lead">설치 없이 브라우저에서 동작합니다. 인터넷이 없는 실습실에서는 PC 에 받아 둔 폴더에서 <code>run.bat</code> 을 실행하세요.</p>
@@ -320,7 +327,7 @@
 
   <footer>
     <span>가상 CNC 트레이너 · 교육용 CNC 시뮬레이터</span>
-    <span><a href="brochure.html">소개 자료(브로셔)</a> · <a href="brochure.pdf">브로셔 PDF (A4 2쪽)</a> · <a href="../">프로그램 열기</a></span>
+    <span><a href="brochure.html">소개 자료(브로셔)</a> · <a href="brochure.pdf">브로셔 PDF (A4 가로 4쪽)</a> · <a href="../">프로그램 열기</a></span>
   </footer>
 </div>
 </body>
