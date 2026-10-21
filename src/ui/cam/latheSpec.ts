@@ -5,7 +5,9 @@
 
 import { newId, type Entity, type P } from '../../core/cam/geometry';
 import { recommendLathe } from '../../core/cam/lathe/feeds';
+import { latheProfileFromMesh, longestAxis, type MeshAxis } from '../../core/cam/lathe/fromMesh';
 import { generateLatheProgram } from '../../core/cam/lathe/generate';
+import { parseStl } from '../../core/cam/surface/mesh';
 import { emptyLatheJob, isLatheCamJob, newLatheOp, type LatheCamJob, type LatheOp, type LatheOpKind, type LatheProfileMode } from '../../core/cam/lathe/job';
 import { isMotion } from '../../core/interp';
 import { checkLatheProgram } from '../../core/lathe/check';
@@ -81,6 +83,8 @@ function lathePanelSpec(sim: LatheSimSetup, material: MaterialStore): CamPanelSp
   const isKind = (k: string): k is LatheOpKind => k in OP_NAMES;
   /** 마지막으로 본 작업 파일의 최고 회전수 (자동 조건) */
   let maxRpm = 2000;
+  /** STL 의 주축 방향 (이 화면을 여는 동안만) */
+  let stlAxis: 'auto' | MeshAxis = 'auto';
   const recFor = (op: LatheOp): ReturnType<typeof recommendLathe> => {
     const drill = sim.tools[op.tool]?.diameter ?? 5;
     const groove = op.kind === 'groove' ? op.topDia : sim.stock.diameter;
@@ -114,6 +118,8 @@ function lathePanelSpec(sim: LatheSimSetup, material: MaterialStore): CamPanelSp
         f.num(CAM.latheToolChangeZ, j.toolChangeZ, 10, (v) => (j.toolChangeZ = v)),
         f.num(CAM.latheApproachZ, j.approachZ, 0.5, (v) => (j.approachZ = Math.max(0.5, v))),
         f.note(`${CAM.materialNow}: ${material.get().name} · ${CAM.latheStockNote(sim.stock.diameter, sim.stock.faceAllowance, sim.stock.stickOut)}`),
+        f.choice(CAM.latheStlAxis, STL_AXES, stlAxis, (v) => (stlAxis = v)),
+        f.action(CAM.latheImportStl, () => importTurnStl(j, f, sim, stlAxis), CAM.latheImportStlHint),
       ];
     },
     opFields: (op, f, ctx) => opFields(op, f, ctx.selected, sim, turning.map((x) => [String(x.n), `T${String(x.n).padStart(2, '0')} ${x.t.name ?? ''}`] as const)),
@@ -126,6 +132,41 @@ function lathePanelSpec(sim: LatheSimSetup, material: MaterialStore): CamPanelSp
     toolsNote: CAM.latheToolsNote,
     autoConditions: (op) => applyRec(op, recFor(op)),
   };
+}
+
+const STL_AXES: readonly ['auto' | MeshAxis, string][] = [
+  ['auto', CAM.latheStlAxisAuto],
+  ['x', 'X'],
+  ['y', 'Y'],
+  ['z', 'Z'],
+];
+
+/** STL 회전체를 잘라 반단면 외경 형상(선)으로 스케치에 넣는다 */
+function importTurnStl(j: LatheCamJob, f: FieldKit, sim: LatheSimSetup, axis: 'auto' | MeshAxis): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.stl';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    void file.arrayBuffer().then((buf) => {
+      const r = parseStl(buf);
+      if (!r.mesh) {
+        window.alert(r.error === 'empty' ? CAM.stlEmpty : CAM.stlFormat);
+        return;
+      }
+      const mesh = r.mesh;
+      const prof = latheProfileFromMesh(mesh, axis === 'auto' ? longestAxis(mesh) : axis);
+      if (!prof || prof.entities.length === 0) {
+        window.alert(CAM.stlEmpty);
+        return;
+      }
+      f.later(() => j.entities.push(...prof.entities));
+      const warn = prof.maxDiameter > sim.stock.diameter + 1e-6 ? `\n${CAM.latheStlTooBig(sim.stock.diameter)}` : prof.length > sim.stock.stickOut ? `\n${CAM.latheStlTooLong(sim.stock.stickOut)}` : '';
+      window.alert(CAM.latheStlImported(prof.entities.length, prof.maxDiameter, prof.length) + warn);
+    });
+  });
+  input.click();
 }
 
 function applyRec(op: LatheOp, rec: ReturnType<typeof recommendLathe>): void {

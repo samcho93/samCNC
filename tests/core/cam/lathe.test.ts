@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Entity } from '../../../src/core/cam/geometry';
 import { recommendLathe } from '../../../src/core/cam/lathe/feeds';
+import { latheProfileFromMesh, longestAxis, revolveMesh } from '../../../src/core/cam/lathe/fromMesh';
 import { generateLatheProgram } from '../../../src/core/cam/lathe/generate';
 import { emptyLatheJob, newLatheOp, type LatheCamJob, type LatheOp, type LatheOpKind } from '../../../src/core/cam/lathe/job';
 import { checkCuttingConditions, latheToolInfo } from '../../../src/core/conditions';
@@ -96,5 +97,34 @@ describe('선반 CAM', () => {
     };
     const codes = generateLatheProgram(j, ctx).diagnostics.map((d) => d.code);
     expect(codes).toEqual([CamCode.LatheProfileClosed, CamCode.BelowAxis, CamCode.GrooveNarrow, CamCode.ThreadZOrder, CamCode.WrongLatheTool]);
+  });
+});
+
+describe('STL 회전체 → 선반 형상', () => {
+  // 척 쪽 Ø40 (길이 20) → Ø29.8 → 끝 C1.9 (끝면 Ø26). Z 축이 길이 방향
+  const r = (a: number): number => (a < 20 ? 20 : a < 48 ? 14.9 : 14.9 - (a - 48) * 0.95);
+  const mesh = revolveMesh(r, 50, 64, 0.25);
+
+  it('가장 긴 축 = 길이 방향, 끝면 Z0 에서 척 쪽으로 반경이 맞는 선 형상', () => {
+    expect(longestAxis(mesh)).toBe('z');
+    const p = latheProfileFromMesh(mesh, 'z');
+    expect(p?.length).toBeCloseTo(50, 3);
+    expect(p?.maxDiameter).toBeCloseTo(40, 1);
+    const first = p?.entities[0];
+    expect(first?.kind === 'line' && first.a.x).toBeCloseTo(0, 3);
+    expect(first?.kind === 'line' && first.a.y).toBeCloseTo(13, 1);
+    expect(p && p.entities.length).toBeLessThan(20);
+  });
+
+  it('그 형상으로 G71/G70 → 깎인 반경이 모델과 같다', () => {
+    const p = latheProfileFromMesh(mesh, 'z');
+    if (!p) throw new Error('profile');
+    const j = { ...emptyLatheJob(), entities: p.entities, ops: [op('profile', 1, {}, p.entities.map((e) => e.id))] };
+    const g = generateLatheProgram(j, ctx);
+    expect(g.diagnostics).toEqual([]);
+    const a = analyzeLatheProgram(g.source, demoLatheSetup(), demoLatheSimSetup());
+    expect(a.diagnostics.map((d) => `${d.code} ${d.message} ${g.source.split('\n')[d.line - 1]}`)).toEqual([]);
+    expect(radiusAt(a, -10)).toBeCloseTo(14.9, 1);
+    expect(radiusAt(a, -40)).toBeCloseTo(20, 1);
   });
 });
