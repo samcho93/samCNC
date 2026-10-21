@@ -44,6 +44,15 @@ const COLORS = {
   cut: '#52b7e8',
 } as const;
 
+/** 축 이름과 세로축 표시 배율 (선반: 가로 = Z, 세로 = 반경을 직경 X 로 보여 주고 입력받는다) */
+export interface SketchAxes {
+  x: string;
+  y: string;
+  yScale: number;
+}
+
+const PLANE_AXES: SketchAxes = { x: 'X', y: 'Y', yScale: 1 };
+
 export interface PathOverlay {
   rapid: P[][];
   cut: P[][];
@@ -64,7 +73,10 @@ export class SketchEditor {
   private stock: { min: P; max: P } | undefined;
   private pan: { x: number; y: number; c: P } | undefined;
 
-  constructor(private readonly host: SketchHost) {
+  constructor(
+    private readonly host: SketchHost,
+    private readonly axes: SketchAxes = PLANE_AXES,
+  ) {
     this.svg.classList.add('cam-svg');
     this.element.append(this.svg);
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -145,9 +157,9 @@ export class SketchEditor {
       return '';
     }
     const m = /^(@)?\s*([+-]?\d*\.?\d+)\s*,\s*([+-]?\d*\.?\d+)$/.exec(t);
-    if (!m) return '형식: x,y 또는 @dx,dy';
+    if (!m) return `형식: ${this.axes.x.toLowerCase()},${this.axes.y.toLowerCase()} 또는 @d${this.axes.x.toLowerCase()},d${this.axes.y.toLowerCase()}`;
     const x = Number(m[2]);
-    const y = Number(m[3]);
+    const y = Number(m[3]) / this.axes.yScale;
     if (m[1] && !last) return '상대 좌표(@)는 첫 점 다음부터 쓸 수 있습니다.';
     this.place(m[1] && last ? { x: last.x + x, y: last.y + y } : { x, y });
     return '';
@@ -210,7 +222,7 @@ export class SketchEditor {
     this.snapped = this.tool === 'select' ? undefined : this.snap(w);
     this.cursor = this.snapped ?? w;
     const c = this.cursor;
-    this.host.status(`X ${c.x.toFixed(DIGITS)}  Y ${c.y.toFixed(DIGITS)}   ${TOOL_HINT[this.tool]}`);
+    this.host.status(`${this.axes.x} ${c.x.toFixed(DIGITS)}  ${this.axes.y} ${(c.y * this.axes.yScale).toFixed(DIGITS)}   ${TOOL_HINT[this.tool]}`);
     this.render();
   }
 

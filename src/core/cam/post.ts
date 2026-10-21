@@ -43,6 +43,18 @@ export class GcodeWriter {
     return `F${Math.round(f)}`;
   }
 
+  /** 다음 블록 번호 (+k 블록 뒤). G71·G70 의 P·Q 처럼 앞으로 쓸 블록을 가리킬 때 */
+  peekN(k = 0): number {
+    return this.n + k * N_STEP;
+  }
+
+  /** 이송 워드 (회전당 이송 mm/rev 처럼 소수, 바뀔 때만) */
+  feedRev(f: number): string | undefined {
+    if (this.lastFeed === f) return undefined;
+    this.lastFeed = f;
+    return `F${fmt(f)}`;
+  }
+
   resetFeed(): void {
     this.lastFeed = undefined;
   }

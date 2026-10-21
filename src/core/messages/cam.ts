@@ -19,6 +19,12 @@ export const CamCode = {
   ChamferTooWide: 'E-CAM-014',
   NoFaceArea: 'E-CAM-015',
   MillWithDrill: 'W-CAM-016',
+  LatheProfileClosed: 'E-CAM-017',
+  BelowAxis: 'E-CAM-018',
+  GrooveNarrow: 'E-CAM-019',
+  WrongLatheTool: 'W-CAM-020',
+  NothingToFace: 'W-CAM-021',
+  ThreadZOrder: 'E-CAM-022',
 } as const;
 
 export type CamCodeValue = (typeof CamCode)[keyof typeof CamCode];
@@ -103,6 +109,36 @@ const CAM_MESSAGES: Record<CamCodeValue, MessageDef> = {
     severity: 'warning',
     message: '{op}: T{tool} 은(는) 드릴입니다. 드릴로 옆으로 깎을 수 없습니다.',
     hint: '엔드밀을 고르세요.',
+  },
+  [CamCode.LatheProfileClosed]: {
+    severity: 'error',
+    message: '{op}: 선반 형상은 열린 형상(반단면 윤곽)이어야 합니다.',
+    hint: '중심선 위쪽 반만, 끝면 쪽에서 척 쪽으로 이어지는 선·원호로 그리세요.',
+  },
+  [CamCode.BelowAxis]: {
+    severity: 'error',
+    message: '{op}: 형상이 주축 중심선(반경 0) 아래로 내려갑니다.',
+    hint: '스케치의 세로축은 반경입니다. 0 이상으로 그리세요.',
+  },
+  [CamCode.GrooveNarrow]: {
+    severity: 'error',
+    message: '{op}: 홈 폭 {width} mm 가 T{tool} 의 날 폭 {toolWidth} mm 보다 좁습니다.',
+    hint: '홈 폭을 늘리거나 폭이 좁은 홈 바이트를 쓰세요.',
+  },
+  [CamCode.WrongLatheTool]: {
+    severity: 'warning',
+    message: '{op}: T{tool} ({kind}) 은(는) 이 작업에 맞지 않는 공구입니다.',
+    hint: '{need} 공구를 고르세요.',
+  },
+  [CamCode.NothingToFace]: {
+    severity: 'warning',
+    message: '{op}: 깎을 끝면 여유가 없습니다 (소재 끝 Z{top} ≤ 마무리 Z{finish}).',
+    hint: '소재 설정의 끝면 여유를 확인하세요.',
+  },
+  [CamCode.ThreadZOrder]: {
+    severity: 'error',
+    message: '{op}: 나사 시작 Z 가 끝 Z 보다 오른쪽(+)에 있어야 합니다.',
+    hint: '시작 Z 는 소재 끝면 밖(예: Z5.), 끝 Z 는 나사가 끝나는 곳으로 정하세요.',
   },
 };
 

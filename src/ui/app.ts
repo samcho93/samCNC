@@ -12,6 +12,8 @@ import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
 import { ConfigStore } from './config';
 import type { MotionSink } from '../core/controller/types';
+import { latheCamMachine } from './cam/latheSpec';
+import { millCamMachine } from './cam/millSpec';
 import { CamScreen } from './cam/screen';
 import { ControllerScreen } from './controller/screen';
 import { latheSpec, millSpec, type ControllerSpec } from './controller/spec';
@@ -48,10 +50,6 @@ export function mountApp(root: HTMLElement): void {
   const editorTab = button(STRINGS.screenEditor, () => showScreen('editor'));
   const controllerTab = button(STRINGS.screenController, () => showScreen('controller'));
   const camTab = button(CAM.tab, () => showScreen('cam'));
-  if (latheStore) {
-    camTab.disabled = true;
-    camTab.title = CAM.tabLatheNote;
-  }
   tabs.append(editorTab, controllerTab, camTab);
   // 기계 선택: 바꾸면 화면 전체를 그 기계용으로 다시 연다 (워커·3D 화면 정리)
   const machines = h('nav', 'screen-tabs machine-tabs');
@@ -121,7 +119,13 @@ export function mountApp(root: HTMLElement): void {
 
   // 화면 전환: NC 에디터(작성·검증) ↔ 가상 컨트롤러(조작 훈련) ↔ CAM(형상 → NC 프로그램)
   let controllerScreen: ControllerScreen | undefined;
-  let camScreen: CamScreen | undefined;
+  let camScreen: { show(): void; hide(): void } | undefined;
+  const openCam = (send: (source: string) => void): { show(): void; hide(): void } => {
+    const onMaterial = (fn: () => void): void => material.onChange(fn);
+    return latheStore
+      ? new CamScreen(camHost, latheCamMachine(latheStore.config, material), onMaterial, send)
+      : new CamScreen(camHost, millCamMachine(store.config.setup, store.config.sim, material), onMaterial, send);
+  };
   const showScreen = (which: 'editor' | 'controller' | 'cam'): void => {
     const toController = which === 'controller';
     main.hidden = which !== 'editor';
@@ -131,7 +135,7 @@ export function mountApp(root: HTMLElement): void {
     controllerTab.classList.toggle('active', toController);
     camTab.classList.toggle('active', which === 'cam');
     if (which === 'cam') {
-      camScreen ??= new CamScreen(camHost, store.config.setup, store.config.sim, material, (source) => {
+      camScreen ??= openCam((source) => {
         // 만든 프로그램을 NC 에디터로 → 검사·모의 가공
         editor.value = source;
         saveProgram(profile, source);

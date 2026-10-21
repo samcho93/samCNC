@@ -1,24 +1,17 @@
 /**
- * CAM 화면 (머시닝센터): 왼쪽 작업 패널 · 가운데 스케치(형상 + 공구 경로) · 오른쪽 G 코드 미리보기·진단.
+ * CAM 화면 (머시닝센터·선반 공용, 기계마다 다른 것은 CamMachine): 왼쪽 작업 패널 · 가운데 스케치(형상 + 공구 경로) · 오른쪽 G 코드 미리보기·진단.
  * 형상·작업이 바뀔 때마다 G 코드를 다시 만들고, 문법 검사·인터프리터로 확인한 경로를 스케치에 겹쳐 그린다.
  * [NC 에디터로 보내기] 로 에디터에 넣으면 모의 가공·충돌 검사·가상 컨트롤러로 이어진다.
  */
 
 import { parseDxf, writeDxf } from '../../core/cam/dxf';
-import { generateProgram } from '../../core/cam/generate';
-import { stockWorkXY } from '../../core/cam/stock';
-import type { P } from '../../core/cam/geometry';
-import { checkProgram } from '../../core/check';
-import { interpret, isMotion, type MachineSetup } from '../../core/interp';
-import type { SimSetup } from '../../core/sim/mill/simulator';
 import type { Diagnostic } from '../../core/types';
-import { motionPolyline } from '../../render/pathData';
 import { button, h, setText, text } from '../dom';
-import type { MaterialStore } from '../materialStore';
 import { CAM, STRINGS } from '../strings';
+import type { CamMachine } from './machine';
 import { CamPanel } from './panel';
-import { SketchEditor, type PathOverlay, type SketchTool } from './sketch';
-import { CamStore } from './store';
+import { SketchEditor, type SketchTool } from './sketch';
+import { CamStore, type CamJobLike } from './store';
 
 const TOOLS: readonly [SketchTool, string][] = [
   ['select', CAM.toolSelect],
@@ -31,10 +24,10 @@ const TOOLS: readonly [SketchTool, string][] = [
 const GRIDS = [0, 0.5, 1, 5, 10] as const;
 const MAX_DIAGS = 30;
 
-export class CamScreen {
-  private readonly store = new CamStore();
+export class CamScreen<J extends CamJobLike> {
+  private readonly store: CamStore<J>;
   private readonly sketch: SketchEditor;
-  private readonly panel: CamPanel;
+  private readonly panel: CamPanel<J>;
   private readonly code = h('pre', 'cam-code');
   private readonly diags = h('ul', 'diag-list cam-diags');
   private readonly status = text('div', '', 'cam-status');
@@ -47,20 +40,23 @@ export class CamScreen {
 
   constructor(
     host: HTMLElement,
-    private readonly setup: MachineSetup,
-    private readonly sim: SimSetup,
-    private readonly material: MaterialStore,
+    private readonly machine: CamMachine<J>,
+    onMaterialChange: (fn: () => void) => void,
     private readonly sendToEditor: (source: string) => void,
   ) {
-    this.sketch = new SketchEditor({
+    this.store = new CamStore(machine.storageKey, () => machine.emptyJob(), (v): v is J => machine.isJob(v));
+    this.sketch = new SketchEditor(
+      {
       entities: () => this.store.job.entities,
       addEntities: (es) => this.editEntities(() => this.store.job.entities.push(...es)),
       removeEntities: (ids) => this.editEntities(() => (this.store.job.entities = this.store.job.entities.filter((e) => !ids.includes(e.id)))),
       selectionChanged: () => undefined,
-      status: (t) => setText(this.status, t),
-    });
-    this.sketch.setStock(stockWorkXY(setup, sim));
-    this.panel = new CamPanel(this.store, sim.tools, material, {
+        status: (t) => setText(this.status, t),
+      },
+      machine.axes,
+    );
+    this.sketch.setStock(machine.stock());
+    this.panel = new CamPanel(this.store, machine.panelSpec(), {
       selection: () => this.sketch.selection,
       highlight: (ids) => this.sketch.select(ids),
       importDxf: (t) => this.importDxf(t),
@@ -84,7 +80,7 @@ export class CamScreen {
     grid.value = '1';
     grid.addEventListener('change', () => this.sketch.setGrid(Number(grid.value)));
     bar.append(grid, button(CAM.fit, () => this.sketch.fit()), button(CAM.undo, () => this.store.undo()), button(CAM.deleteSel, () => this.sketch.deleteSelection()));
-    this.typed.placeholder = CAM.typedPlaceholder;
+    this.typed.placeholder = machine.typedPlaceholder;
     this.typed.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       setText(this.typedMsg, this.sketch.typed(this.typed.value));
@@ -92,7 +88,7 @@ export class CamScreen {
     });
     const typedRow = h('div', 'cam-typed-row');
     typedRow.append(this.typed, this.typedMsg);
-    center.append(text('h2', CAM.sketchTitle), bar, this.sketch.element, typedRow, this.status);
+    center.append(text('h2', machine.sketchTitle), bar, this.sketch.element, typedRow, this.status);
 
     // 오른쪽: G 코드 + 진단 + 보내기
     const right = h('section', 'panel cam-right');
@@ -107,7 +103,7 @@ export class CamScreen {
 
     document.addEventListener('keydown', (e) => this.onKey(e));
     this.store.onChange(() => this.regenerate());
-    material.onChange(() => this.regenerate());
+    onMaterialChange(() => this.regenerate());
     this.pickTool('select');
     this.regenerate();
   }
@@ -162,14 +158,13 @@ export class CamScreen {
 
   /** 작업 → G 코드 → 문법 검사·인터프리터 → 진단·경로 표시 */
   private regenerate(): void {
-    const res = generateProgram(this.store.job, { tools: this.sim.tools, material: this.material.get(), stock: stockWorkXY(this.setup, this.sim) });
+    const res = this.machine.generate(this.store.job);
     this.source = res.source;
     setText(this.code, res.source);
-    const check = checkProgram(res.source);
-    const run = interpret(check.parse, this.setup);
-    const diags: Diagnostic[] = [...res.diagnostics, ...check.diagnostics, ...run.diagnostics];
+    const run = this.machine.analyze(res.source);
+    const diags: Diagnostic[] = [...res.diagnostics, ...run.diagnostics];
     this.renderDiags(diags);
-    this.sketch.setOverlay(this.overlay(run.timeline.filter(isMotion)));
+    this.sketch.setOverlay(run.overlay);
   }
 
   private renderDiags(diags: readonly Diagnostic[]): void {
@@ -186,17 +181,5 @@ export class CamScreen {
         return li;
       }),
     );
-  }
-
-  /** 기계 좌표 이동 → 작업 좌표 XY 꺾은선 */
-  private overlay(motions: ReturnType<typeof interpret>['timeline']): PathOverlay {
-    const o = this.setup.workOffsets.G54;
-    const out: PathOverlay = { rapid: [], cut: [] };
-    for (const m of motions) {
-      if (!isMotion(m)) continue;
-      const pts: P[] = motionPolyline(m).map((p) => ({ x: p.x - o.x, y: p.y - o.y }));
-      (m.kind === 'rapid' ? out.rapid : out.cut).push(pts);
-    }
-    return out;
   }
 }

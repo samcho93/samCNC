@@ -1,17 +1,38 @@
-/** CAM 작업 파일 저장소 (브라우저에 저장, 되돌리기 기록) */
+/** CAM 작업 파일 저장소 (브라우저에 저장, 되돌리기 기록). 머시닝센터·선반 작업 파일 모두 */
 
-import { emptyJob, isCamJob, type CamJob } from '../../core/cam/job';
+import type { Entity } from '../../core/cam/geometry';
 
-const STORAGE_KEY = 'vcnc.cam.job';
 const UNDO_LIMIT = 50;
 
-export class CamStore {
-  job: CamJob;
+/** 화면이 공통으로 다루는 작업 파일 모양 */
+export interface CamJobLike {
+  programNumber: number;
+  programName: string;
+  entities: Entity[];
+  ops: CamOpLike[];
+}
+
+export interface CamOpLike {
+  id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  entityIds: string[];
+  tool: number;
+  coolant: boolean;
+}
+
+export class CamStore<J extends CamJobLike> {
+  job: J;
   private readonly listeners: (() => void)[] = [];
   private readonly undoStack: string[] = [];
 
-  constructor() {
-    this.job = load() ?? emptyJob();
+  constructor(
+    private readonly key: string,
+    empty: () => J,
+    private readonly isJob: (v: unknown) => v is J,
+  ) {
+    this.job = this.load() ?? empty();
   }
 
   onChange(fn: () => void): void {
@@ -27,7 +48,7 @@ export class CamStore {
   /** 바꾼 뒤에 부른다 (저장 + 알림) */
   changed(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.job));
+      localStorage.setItem(this.key, JSON.stringify(this.job));
     } catch {
       // 저장할 수 없어도 동작에는 문제 없다
     }
@@ -38,26 +59,26 @@ export class CamStore {
     const prev = this.undoStack.pop();
     if (!prev) return false;
     const j = JSON.parse(prev) as unknown;
-    if (!isCamJob(j)) return false;
+    if (!this.isJob(j)) return false;
     this.job = j;
     this.changed();
     return true;
   }
 
-  replace(job: CamJob): void {
+  replace(job: J): void {
     this.checkpoint();
     this.job = job;
     this.changed();
   }
-}
 
-function load(): CamJob | undefined {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return undefined;
-    const j = JSON.parse(raw) as unknown;
-    return isCamJob(j) ? j : undefined;
-  } catch {
-    return undefined;
+  private load(): J | undefined {
+    try {
+      const raw = localStorage.getItem(this.key);
+      if (!raw) return undefined;
+      const j = JSON.parse(raw) as unknown;
+      return this.isJob(j) ? j : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }
