@@ -168,7 +168,14 @@ body {
   user-select: none;
 }
 
+.gutter-inner {
+  position: relative;
+}
+
 .gutter-row {
+  position: absolute;
+  left: 0;
+  right: 0;
   height: 20px;
   padding-right: 8px;
 }

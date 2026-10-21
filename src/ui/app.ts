@@ -29,6 +29,8 @@ import { CAM, STRINGS } from './strings';
 
 /** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
 const RECHECK_DELAY_MS = 400;
+/** 재생 중 실행 블록 표시 간격 [ms] */
+const BLOCK_SHOW_INTERVAL_MS = 100;
 
 export function mountApp(root: HTMLElement): void {
   const store = new ConfigStore();
@@ -203,6 +205,19 @@ export function mountApp(root: HTMLElement): void {
   }
 
   let player: SimPlayer | undefined;
+  // 재생 중 실행 블록 표시는 초당 몇 번이면 충분하다 (3D 프로그램은 프레임마다 블록이 바뀐다)
+  let blockShown = 0;
+  let blockTimer: ReturnType<typeof setTimeout> | undefined;
+  let blockPending: number | undefined;
+  const showBlock = (blockIndex: number | undefined): void => {
+    blockShown = performance.now();
+    const block = blockIndex === undefined ? undefined : result?.parse.blocks[blockIndex];
+    viewer?.highlightBlock(blockIndex);
+    if (block) {
+      editor.markLine(block.line);
+      status.textContent = STRINGS.selectedBlock(block.line, block.text);
+    }
+  };
   if (viewer) {
     player = new SimPlayer({
       viewer,
@@ -211,11 +226,18 @@ export function mountApp(root: HTMLElement): void {
       cellSizes: profile.cellSizes,
       startPosition: profile.startPosition,
       onBlock: (blockIndex) => {
-        const block = blockIndex === undefined ? undefined : result?.parse.blocks[blockIndex];
-        viewer?.highlightBlock(blockIndex);
-        if (block) {
-          editor.markLine(block.line);
-          status.textContent = STRINGS.selectedBlock(block.line, block.text);
+        blockPending = blockIndex;
+        const wait = BLOCK_SHOW_INTERVAL_MS - (performance.now() - blockShown);
+        if (wait <= 0) {
+          if (blockTimer !== undefined) clearTimeout(blockTimer);
+          blockTimer = undefined;
+          showBlock(blockIndex);
+        } else {
+          // 마지막 블록은 꼭 보여 준다 (멈춘 곳)
+          blockTimer ??= setTimeout(() => {
+            blockTimer = undefined;
+            showBlock(blockPending);
+          }, wait);
         }
       },
     });

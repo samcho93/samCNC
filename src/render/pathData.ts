@@ -75,12 +75,22 @@ export function buildPathData(motions: readonly Motion[]): PathData {
 }
 
 /** 블록 인덱스에 속한 이동 인덱스들 */
+/** 블록 → 이동 목록 (처음 물을 때 한 번 만든다: 재생 중 블록마다 전체를 훑지 않게) */
+const blockIndexCache = new WeakMap<PathData, Map<number, number[]>>();
+
 export function motionsOfBlock(data: PathData, blockIndex: number): number[] {
-  const out: number[] = [];
-  data.motionBlock.forEach((b, i) => {
-    if (b === blockIndex) out.push(i);
-  });
-  return out;
+  let index = blockIndexCache.get(data);
+  if (!index) {
+    const map = new Map<number, number[]>();
+    data.motionBlock.forEach((b, i) => {
+      const list = map.get(b);
+      if (list) list.push(i);
+      else map.set(b, [i]);
+    });
+    blockIndexCache.set(data, map);
+    index = map;
+  }
+  return index.get(blockIndex) ?? [];
 }
 
 function extend(b: Bounds | undefined, p: Vec3): Bounds {

@@ -39,6 +39,7 @@ export class CamScreen<J extends CamJobLike> {
   private visible = false;
   private fitted = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private stale = false;
 
   constructor(
     host: HTMLElement,
@@ -130,6 +131,7 @@ export class CamScreen<J extends CamJobLike> {
 
   show(): void {
     this.visible = true;
+    if (this.stale) this.schedule();
     if (!this.fitted) {
       // 화면이 보인 뒤에야 크기를 알 수 있다
       requestAnimationFrame(() => {
@@ -178,6 +180,12 @@ export class CamScreen<J extends CamJobLike> {
 
   /** 연달아 바꿀 때는 마지막 한 번만 다시 만든다 (3D 경로는 수백 ms 걸린다) */
   private schedule(): void {
+    // 보이지 않을 때는 미뤄 둔다 (에디터에서 소재를 바꿀 때 큰 3D 프로그램을 다시 만들지 않게)
+    if (!this.visible) {
+      this.stale = true;
+      return;
+    }
+    this.stale = false;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
