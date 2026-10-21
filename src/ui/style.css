@@ -1808,3 +1808,10 @@ body {
     max-height: 360px;
   }
 }
+
+.cam-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}

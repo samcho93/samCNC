@@ -26,6 +26,8 @@ export interface FieldKit {
   check(label: string, value: boolean, set: (v: boolean) => void): HTMLElement;
   note(text: string): HTMLElement;
   action(label: string, run: () => void, title?: string): HTMLElement;
+  /** 나중에 (파일을 다 읽은 뒤 등) 바꾸기 */
+  later(fn: () => void): void;
 }
 
 export interface CamPanelSpec<J extends CamJobLike> {
@@ -263,6 +265,7 @@ function fieldKit(edit: (fn: () => void) => void): FieldKit {
       if (title) b.title = title;
       return b;
     },
+    later: (fn) => edit(fn),
   };
 }
 

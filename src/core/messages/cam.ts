@@ -25,6 +25,9 @@ export const CamCode = {
   WrongLatheTool: 'W-CAM-020',
   NothingToFace: 'W-CAM-021',
   ThreadZOrder: 'E-CAM-022',
+  NoModel: 'E-CAM-023',
+  FinishNotBall: 'W-CAM-024',
+  ModelOutsideStock: 'W-CAM-025',
 } as const;
 
 export type CamCodeValue = (typeof CamCode)[keyof typeof CamCode];
@@ -139,6 +142,21 @@ const CAM_MESSAGES: Record<CamCodeValue, MessageDef> = {
     severity: 'error',
     message: '{op}: 나사 시작 Z 가 끝 Z 보다 오른쪽(+)에 있어야 합니다.',
     hint: '시작 Z 는 소재 끝면 밖(예: Z5.), 끝 Z 는 나사가 끝나는 곳으로 정하세요.',
+  },
+  [CamCode.NoModel]: {
+    severity: 'error',
+    message: '{op}: 3D 모델이 없습니다.',
+    hint: '[STL 가져오기] 로 모델을 불러오거나 [예제 모델] 을 쓰세요.',
+  },
+  [CamCode.FinishNotBall]: {
+    severity: 'warning',
+    message: '{op}: T{tool} 은(는) 볼·코너 R 엔드밀이 아닙니다. 곡면에 줄 자국(계단)이 크게 남습니다.',
+    hint: '곡면 정삭에는 볼 엔드밀을 쓰세요.',
+  },
+  [CamCode.ModelOutsideStock]: {
+    severity: 'warning',
+    message: '{op}: 3D 모델이 소재 밖으로 나갑니다.',
+    hint: '모델 배율·위치를 바꿔 소재 안에 들어오게 하세요. 소재 밖 부분은 깎이지 않습니다.',
   },
 };
 

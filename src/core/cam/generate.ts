@@ -19,6 +19,8 @@ import { dist, endTangent, polar, segLength, segSweep, startTangent, type Entity
 import type { CamJob, CamOp, ContourOp, DrillOp } from './job';
 import { planChamfer, planFace, planPocket } from './area';
 import { add, depthLevels, type Plan, type Report } from './plan';
+import type { Mesh } from './surface/mesh';
+import { planSurfaceFinish, planSurfaceRough } from './surface/surface';
 import { GcodeWriter, I, J, two, X, Y, Z } from './post';
 
 export { depthLevels } from './plan';
@@ -33,6 +35,8 @@ export interface GenerateContext {
   material: MaterialDef;
   /** 소재 윗면 XY 범위 (작업 좌표). 면삭에서 형상을 고르지 않았을 때 쓴다 */
   stock?: { min: P; max: P };
+  /** 3D 모델 메시 (놓기 전, 작업 파일의 model 로 놓는다) */
+  mesh?: Mesh;
 }
 
 export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
@@ -58,14 +62,14 @@ export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
       continue;
     }
     const entities = op.entityIds.map((id) => byId.get(id)).filter((e): e is Entity => e !== undefined);
-    const plan = planOp(op, entities, tool, ctx, report);
+    const plan = planOp(op, entities, tool, ctx, job, report);
     if (!plan) continue;
-    const reach = op.kind === 'drill' ? undefined : op.kind === 'chamfer' ? plan.depth : op.depth;
+    const reach = op.kind === 'drill' ? undefined : op.kind === 'chamfer' || op.kind === 'surface-rough' || op.kind === 'surface-finish' ? plan.depth : op.depth;
     if (reach !== undefined && reach > tool.fluteLength) {
       report(CamCode.DepthOverFlute, { op: op.name, depth: round3(reach), tool: op.tool, flute: tool.fluteLength });
     }
     if (op.kind === 'drill' && tool.kind !== 'drill') report(CamCode.DrillNotDrillTool, { op: op.name, tool: op.tool });
-    if ((op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'face') && tool.kind === 'drill') report(CamCode.MillWithDrill, { op: op.name, tool: op.tool });
+    if ((op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'face' || op.kind === 'surface-rough' || op.kind === 'surface-finish') && tool.kind === 'drill') report(CamCode.MillWithDrill, { op: op.name, tool: op.tool });
 
     w.comment(`${op.name} - T${two(op.tool)} ${tool.name ?? tool.kind}`);
     const first = plan.start;
@@ -96,7 +100,8 @@ export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
 }
 
 
-function planOp(op: CamOp, entities: Entity[], tool: ToolDef, ctx: GenerateContext, report: Report): Plan | undefined {
+function planOp(op: CamOp, entities: Entity[], tool: ToolDef, ctx: GenerateContext, job: CamJob, report: Report): Plan | undefined {
+  const surface = { mesh: ctx.mesh, placement: job.model, stock: ctx.stock };
   switch (op.kind) {
     case 'contour':
       return planContour(op, entities, tool.diameter / 2, report);
@@ -108,6 +113,10 @@ function planOp(op: CamOp, entities: Entity[], tool: ToolDef, ctx: GenerateConte
       return planFace(op, entities, tool, ctx.stock, report);
     case 'chamfer':
       return planChamfer(op, entities, tool, report);
+    case 'surface-rough':
+      return planSurfaceRough(op, tool, surface, report);
+    case 'surface-finish':
+      return planSurfaceFinish(op, tool, surface, report);
   }
 }
 

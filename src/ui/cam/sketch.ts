@@ -53,6 +53,13 @@ export interface SketchAxes {
 
 const PLANE_AXES: SketchAxes = { x: 'X', y: 'Y', yScale: 1 };
 
+/** 스케치 아래에 까는 그림 (3D 모델 높이 그림), 스케치 좌표 범위 */
+export interface SketchBackdrop {
+  min: P;
+  max: P;
+  url: string;
+}
+
 export interface PathOverlay {
   rapid: P[][];
   cut: P[][];
@@ -71,6 +78,8 @@ export class SketchEditor {
   private gridStep = 1;
   private overlay: PathOverlay = { rapid: [], cut: [] };
   private stock: { min: P; max: P } | undefined;
+  private backdrop: SketchBackdrop | undefined;
+  private showPaths = true;
   private pan: { x: number; y: number; c: P } | undefined;
 
   constructor(
@@ -105,6 +114,16 @@ export class SketchEditor {
 
   setStock(b: { min: P; max: P } | undefined): void {
     this.stock = b;
+  }
+
+  setBackdrop(b: SketchBackdrop | undefined): void {
+    this.backdrop = b;
+    this.render();
+  }
+
+  setPathsVisible(v: boolean): void {
+    this.showPaths = v;
+    this.render();
   }
 
   setOverlay(o: PathOverlay): void {
@@ -366,13 +385,20 @@ export class SketchEditor {
       const b = this.px(this.stock.max);
       parts.push(`<rect x="${a.x}" y="${b.y}" width="${b.x - a.x}" height="${a.y - b.y}" fill="rgba(138,150,162,0.08)" stroke="${COLORS.stock}" stroke-dasharray="6 4" />`);
     }
+    if (this.backdrop) {
+      const a = this.px(this.backdrop.min);
+      const b = this.px(this.backdrop.max);
+      parts.push(`<image href="${this.backdrop.url}" x="${a.x}" y="${b.y}" width="${b.x - a.x}" height="${a.y - b.y}" preserveAspectRatio="none" opacity="0.85" />`);
+    }
     // 원점 축
     const o = this.px({ x: 0, y: 0 });
     parts.push(`<line x1="${o.x}" y1="${o.y}" x2="${o.x + 30}" y2="${o.y}" stroke="${COLORS.axisX}" stroke-width="2" />`);
     parts.push(`<line x1="${o.x}" y1="${o.y}" x2="${o.x}" y2="${o.y - 30}" stroke="${COLORS.axisY}" stroke-width="2" />`);
     // 공구 경로
-    for (const poly of this.overlay.rapid) parts.push(this.polyline(poly, COLORS.rapid, 1, '4 3'));
-    for (const poly of this.overlay.cut) parts.push(this.polyline(poly, COLORS.cut, 1.5));
+    if (this.showPaths) {
+      for (const poly of this.overlay.rapid) parts.push(this.polyline(poly, COLORS.rapid, 1, '4 3'));
+      for (const poly of this.overlay.cut) parts.push(this.polyline(poly, COLORS.cut, 1.5));
+    }
     // 형상
     for (const e of this.host.entities()) parts.push(this.entitySvg(e, this.selected.has(e.id) ? COLORS.selected : COLORS.entity, this.selected.has(e.id) ? 2.5 : 1.6));
     // 그리는 중

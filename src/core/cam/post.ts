@@ -7,6 +7,7 @@
 const DIGITS = 3;
 const N_START = 10;
 const N_STEP = 10;
+const MAX_N = 99999;
 
 /** 10 → "10.", 10.5 → "10.5", −0.25 → "-0.25" (소수점 없는 값은 0.001mm 로 읽히므로 꼭 붙인다) */
 export function fmt(v: number): string {
@@ -32,7 +33,8 @@ export class GcodeWriter {
   block(...words: (string | undefined | false)[]): void {
     const w = words.filter((x): x is string => typeof x === 'string' && x.length > 0);
     if (w.length === 0) return;
-    this.lines.push(`N${this.n} ${w.join(' ')}`);
+    // 블록 번호는 N99999 까지 (긴 3D 프로그램은 그 뒤로 번호 없이 — 번호는 꼭 있어야 하는 것이 아니다)
+    this.lines.push(this.n <= MAX_N ? `N${this.n} ${w.join(' ')}` : w.join(' '));
     this.n += N_STEP;
   }
 

@@ -3,7 +3,7 @@
 import type { P } from '../../core/cam/geometry';
 import type { Diagnostic } from '../../core/types';
 import type { CamPanelSpec } from './panel';
-import type { PathOverlay, SketchAxes } from './sketch';
+import type { PathOverlay, SketchAxes, SketchBackdrop } from './sketch';
 import type { CamJobLike } from './store';
 
 export interface CamMachine<J extends CamJobLike> {
@@ -19,6 +19,8 @@ export interface CamMachine<J extends CamJobLike> {
   stock(): { min: P; max: P };
   panelSpec(): CamPanelSpec<J>;
   generate(job: J): { source: string; diagnostics: Diagnostic[] };
+  /** 스케치 아래 그림 (3D 모델) */
+  backdrop?(job: J): SketchBackdrop | undefined;
   /** 만든 G 코드를 문법 검사·인터프리터로 확인하고 경로를 스케치 좌표로 */
   analyze(source: string): { diagnostics: Diagnostic[]; overlay: PathOverlay };
 }

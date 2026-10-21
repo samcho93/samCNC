@@ -4,6 +4,7 @@
  */
 
 import type { Entity } from './geometry';
+import type { ModelPlacement } from './surface/mesh';
 
 /** 윤곽 쪽: 닫힌 형상은 바깥·안쪽·선 위, 열린 형상은 진행 방향 왼쪽·오른쪽·선 위 */
 export type ContourSide = 'outside' | 'inside' | 'on' | 'left' | 'right';
@@ -80,7 +81,27 @@ export interface ChamferOp extends OpBase {
   plungeFeed: number;
 }
 
-export type CamOp = ContourOp | DrillOp | PocketOp | FaceOp | ChamferOp;
+/** 3D 황삭: 모델 위를 Z 층마다 지그재그 (평엔드밀) */
+export interface SurfaceRoughOp extends OpBase {
+  kind: 'surface-rough';
+  stepDown: number;
+  stepoverPct: number;
+  /** 모델 위에 남길 여유 [mm] */
+  allowance: number;
+  plungeFeed: number;
+}
+
+/** 3D 정삭: 모델 곡면을 따라 지그재그 (볼엔드밀) */
+export interface SurfaceFinishOp extends OpBase {
+  kind: 'surface-finish';
+  /** 줄 간격 [mm] */
+  stepover: number;
+  direction: 'x' | 'y';
+  allowance: number;
+  plungeFeed: number;
+}
+
+export type CamOp = ContourOp | DrillOp | PocketOp | FaceOp | ChamferOp | SurfaceRoughOp | SurfaceFinishOp;
 export type CamOpKind = CamOp['kind'];
 
 type Rec = { rpm: number; feed: number; plungeFeed: number };
@@ -95,6 +116,8 @@ export interface CamJob {
   safeZ: number;
   /** 급속으로 내려오는 높이 (그 아래는 절삭 이송) [mm] */
   clearance: number;
+  /** 3D 모델 놓기 (메시는 따로 저장) */
+  model?: ModelPlacement;
 }
 
 export function emptyJob(): CamJob {
@@ -122,6 +145,14 @@ export function newFaceOp(id: string, name: string, entityIds: string[], tool: n
 
 export function newChamferOp(id: string, name: string, entityIds: string[], tool: number, rec: Rec): ChamferOp {
   return { id, name, kind: 'chamfer', enabled: true, entityIds, tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, side: 'outside', width: 1, tipClearance: 0.5, lead: 3 };
+}
+
+export function newSurfaceRoughOp(id: string, name: string, tool: number, rec: Rec): SurfaceRoughOp {
+  return { id, name, kind: 'surface-rough', enabled: true, entityIds: [], tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, stepDown: 2, stepoverPct: 45, allowance: 0.3 };
+}
+
+export function newSurfaceFinishOp(id: string, name: string, tool: number, rec: Rec): SurfaceFinishOp {
+  return { id, name, kind: 'surface-finish', enabled: true, entityIds: [], tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, stepover: 0.6, direction: 'x', allowance: 0 };
 }
 
 /** 새 드릴 작업 (기본: 깊이 10, 펙 3, R 2) */

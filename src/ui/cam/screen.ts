@@ -23,6 +23,7 @@ const TOOLS: readonly [SketchTool, string][] = [
 ];
 const GRIDS = [0, 0.5, 1, 5, 10] as const;
 const MAX_DIAGS = 30;
+const REGENERATE_DELAY_MS = 150;
 
 export class CamScreen<J extends CamJobLike> {
   private readonly store: CamStore<J>;
@@ -37,6 +38,7 @@ export class CamScreen<J extends CamJobLike> {
   private source = '';
   private visible = false;
   private fitted = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     host: HTMLElement,
@@ -79,7 +81,13 @@ export class CamScreen<J extends CamJobLike> {
     }
     grid.value = '1';
     grid.addEventListener('change', () => this.sketch.setGrid(Number(grid.value)));
-    bar.append(grid, button(CAM.fit, () => this.sketch.fit()), button(CAM.undo, () => this.store.undo()), button(CAM.deleteSel, () => this.sketch.deleteSelection()));
+    const paths = h('label', 'cam-check');
+    const pathsBox = h('input');
+    pathsBox.type = 'checkbox';
+    pathsBox.checked = true;
+    pathsBox.addEventListener('change', () => this.sketch.setPathsVisible(pathsBox.checked));
+    paths.append(pathsBox, text('span', CAM.showPaths));
+    bar.append(grid, paths, button(CAM.fit, () => this.sketch.fit()), button(CAM.undo, () => this.store.undo()), button(CAM.deleteSel, () => this.sketch.deleteSelection()));
     this.typed.placeholder = machine.typedPlaceholder;
     this.typed.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
@@ -94,7 +102,19 @@ export class CamScreen<J extends CamJobLike> {
     const right = h('section', 'panel cam-right');
     right.append(
       text('h2', CAM.codeTitle),
-      button(CAM.send, () => this.sendToEditor(this.source), 'btn btn-primary'),
+      button(
+        CAM.send,
+        () => {
+          // 기다리는 다시 만들기가 있으면 먼저
+          if (this.timer !== undefined) {
+            clearTimeout(this.timer);
+            this.timer = undefined;
+            this.regenerate();
+          }
+          this.sendToEditor(this.source);
+        },
+        'btn btn-primary',
+      ),
       text('p', CAM.sendHint, 'op-hint'),
       this.diags,
       this.code,
@@ -102,8 +122,8 @@ export class CamScreen<J extends CamJobLike> {
     host.append(this.panel.element, center, right);
 
     document.addEventListener('keydown', (e) => this.onKey(e));
-    this.store.onChange(() => this.regenerate());
-    onMaterialChange(() => this.regenerate());
+    this.store.onChange(() => this.schedule());
+    onMaterialChange(() => this.schedule());
     this.pickTool('select');
     this.regenerate();
   }
@@ -156,8 +176,18 @@ export class CamScreen<J extends CamJobLike> {
     return CAM.dxfImported(r.entities.length, skipped);
   }
 
+  /** 연달아 바꿀 때는 마지막 한 번만 다시 만든다 (3D 경로는 수백 ms 걸린다) */
+  private schedule(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.regenerate();
+    }, REGENERATE_DELAY_MS);
+  }
+
   /** 작업 → G 코드 → 문법 검사·인터프리터 → 진단·경로 표시 */
   private regenerate(): void {
+    this.sketch.setBackdrop(this.machine.backdrop?.(this.store.job));
     const res = this.machine.generate(this.store.job);
     this.source = res.source;
     setText(this.code, res.source);
