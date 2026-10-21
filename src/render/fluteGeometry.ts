@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 
-export type FluteTip = 'flat' | 'ball' | 'bull' | 'drill';
+export type FluteTip = 'flat' | 'ball' | 'bull' | 'drill' | 'chamfer';
 
 export interface FluteParams {
   radius: number;
@@ -17,8 +17,10 @@ export interface FluteParams {
   tip: FluteTip;
   /** 코너 반경 (bull) */
   cornerRadius?: number;
-  /** 드릴 선단각 [deg] */
+  /** 드릴·모따기 선단각 [deg] */
   pointAngleDeg?: number;
+  /** 모따기 공구 끝 반경 */
+  tipRadius?: number;
 }
 
 /** 심재 반경 비율 (홈 바닥) */
@@ -57,6 +59,11 @@ function tipScale(p: FluteParams, z: number): number {
       const h = tipHeight(p);
       return z >= h ? 1 : z / h;
     }
+    case 'chamfer': {
+      const h = tipHeight(p);
+      const tip = chamferTip(p);
+      return z >= h || h === 0 ? 1 : (tip + ((R - tip) * z) / h) / R;
+    }
   }
 }
 
@@ -65,7 +72,12 @@ export function tipHeight(p: FluteParams): number {
   if (p.tip === 'ball') return R;
   if (p.tip === 'bull') return Math.min(Math.max(p.cornerRadius ?? 0, 0), R);
   if (p.tip === 'drill') return R / Math.tan(((p.pointAngleDeg ?? 118) / 2) * DEG);
+  if (p.tip === 'chamfer') return (R - chamferTip(p)) / Math.tan(((p.pointAngleDeg ?? 90) / 2) * DEG);
   return 0;
+}
+
+function chamferTip(p: FluteParams): number {
+  return Math.min(Math.max(p.tipRadius ?? 0, 0), p.radius);
 }
 
 export function fluteGeometry(p: FluteParams): THREE.BufferGeometry {

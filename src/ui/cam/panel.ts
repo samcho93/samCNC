@@ -5,7 +5,7 @@
 
 import { recommend } from '../../core/cam/feeds';
 import { newId } from '../../core/cam/geometry';
-import { newContourOp, newDrillOp, type CamOp, type ContourSide } from '../../core/cam/job';
+import { newChamferOp, newContourOp, newDrillOp, newFaceOp, newPocketOp, type CamOp, type CamOpKind, type ContourSide } from '../../core/cam/job';
 import type { ToolTable } from '../../core/sim/mill/tool';
 import { button, h, setText, text } from '../dom';
 import type { MaterialStore } from '../materialStore';
@@ -28,6 +28,22 @@ const SIDES: readonly [ContourSide, string][] = [
   ['left', CAM.sideLeft],
   ['right', CAM.sideRight],
 ];
+
+const ADD_BUTTONS: readonly [CamOpKind, string][] = [
+  ['face', CAM.addFace],
+  ['contour', CAM.addContour],
+  ['pocket', CAM.addPocket],
+  ['chamfer', CAM.addChamfer],
+  ['drill', CAM.addDrill],
+];
+
+const OP_NAMES: Record<CamOpKind, string> = {
+  contour: CAM.contourName,
+  drill: CAM.drillName,
+  pocket: CAM.pocketName,
+  face: CAM.faceName,
+  chamfer: CAM.chamferName,
+};
 
 export class CamPanel {
   readonly element = h('section', 'cam-panel');
@@ -77,7 +93,7 @@ export class CamPanel {
     // 작업
     const opsBox = section(CAM.opsTitle);
     const add = h('div', 'cam-actions');
-    add.append(button(CAM.addContour, () => this.addOp('contour'), 'btn btn-small'), button(CAM.addDrill, () => this.addOp('drill'), 'btn btn-small'));
+    for (const [k, label] of ADD_BUTTONS) add.append(button(label, () => this.addOp(k), 'btn btn-small'));
     opsBox.append(add, this.opList, text('p', CAM.opsHint, 'op-hint'));
 
     const propsBox = section(CAM.propsTitle);
@@ -150,33 +166,56 @@ export class CamPanel {
     if (geo) {
       geo.append(text('span', CAM.geometryCount(op.entityIds.length)), button(CAM.assign, () => this.assign(op), 'btn btn-tiny'));
     }
-    if (op.kind === 'contour') {
-      const sel = h('select');
-      for (const [v, l] of SIDES) {
-        const o = text('option', l);
-        o.value = v;
-        sel.append(o);
-      }
-      sel.value = op.side;
-      sel.addEventListener('change', () => this.edit(() => (op.side = sel.value as ContourSide)));
-      rows.push(
-        field(CAM.side, sel),
-        field(CAM.depth, numberInput(op.depth, 0.5, (v) => this.edit(() => (op.depth = Math.max(0, v))))),
-        field(CAM.stepDown, numberInput(op.stepDown, 0.5, (v) => this.edit(() => (op.stepDown = Math.max(0.05, v))))),
-        field(CAM.lead, numberInput(op.lead, 1, (v) => this.edit(() => (op.lead = Math.max(0, v))))),
-      );
-    } else {
-      rows.push(
-        field(CAM.drillDepth, numberInput(op.depth, 0.5, (v) => this.edit(() => (op.depth = Math.max(0, v))))),
-        field(CAM.peck, numberInput(op.peck, 0.5, (v) => this.edit(() => (op.peck = Math.max(0, v))))),
-        field(CAM.retract, numberInput(op.retract, 0.5, (v) => this.edit(() => (op.retract = Math.max(0.1, v))))),
-      );
+    const num = (label: string, value: number, step: number, set: (v: number) => void): HTMLElement => field(label, numberInput(value, step, (v) => this.edit(() => set(v))));
+    switch (op.kind) {
+      case 'contour':
+        rows.push(
+          field(CAM.side, choice<ContourSide>(SIDES, op.side, (v) => this.edit(() => (op.side = v)))),
+          num(CAM.depth, op.depth, 0.5, (v) => (op.depth = Math.max(0, v))),
+          num(CAM.stepDown, op.stepDown, 0.5, (v) => (op.stepDown = Math.max(0.05, v))),
+          num(CAM.lead, op.lead, 1, (v) => (op.lead = Math.max(0, v))),
+        );
+        break;
+      case 'pocket':
+        rows.push(
+          num(CAM.depth, op.depth, 0.5, (v) => (op.depth = Math.max(0, v))),
+          num(CAM.stepDown, op.stepDown, 0.5, (v) => (op.stepDown = Math.max(0.05, v))),
+          num(CAM.stepover, op.stepoverPct, 5, (v) => (op.stepoverPct = Math.max(5, v))),
+          num(CAM.wallStock, op.wallStock, 0.1, (v) => (op.wallStock = Math.max(0, v))),
+          num(CAM.rampDeg, op.rampDeg, 1, (v) => (op.rampDeg = Math.min(45, Math.max(0, v)))),
+        );
+        break;
+      case 'face':
+        rows.push(
+          num(CAM.faceDepth, op.depth, 0.1, (v) => (op.depth = Math.max(0, v))),
+          num(CAM.stepDown, op.stepDown, 0.1, (v) => (op.stepDown = Math.max(0.05, v))),
+          num(CAM.stepover, op.stepoverPct, 5, (v) => (op.stepoverPct = Math.max(5, v))),
+          text('p', CAM.faceHint, 'op-hint'),
+        );
+        break;
+      case 'chamfer':
+        rows.push(
+          field(CAM.side, choice<'outside' | 'inside'>(CHAMFER_SIDES, op.side, (v) => this.edit(() => (op.side = v)))),
+          num(CAM.chamferWidth, op.width, 0.1, (v) => (op.width = Math.max(0, v))),
+          num(CAM.tipClearance, op.tipClearance, 0.1, (v) => (op.tipClearance = Math.max(0, v))),
+          num(CAM.lead, op.lead, 1, (v) => (op.lead = Math.max(0, v))),
+        );
+        break;
+      case 'drill':
+        rows.push(
+          num(CAM.drillDepth, op.depth, 0.5, (v) => (op.depth = Math.max(0, v))),
+          num(CAM.peck, op.peck, 0.5, (v) => (op.peck = Math.max(0, v))),
+          num(CAM.retract, op.retract, 0.5, (v) => (op.retract = Math.max(0.1, v))),
+        );
+        break;
     }
     rows.push(
       field(CAM.rpm, numberInput(op.rpm, 10, (v) => this.edit(() => (op.rpm = Math.max(1, Math.round(v)))))),
       field(CAM.feed, numberInput(op.feed, 5, (v) => this.edit(() => (op.feed = Math.max(1, Math.round(v)))))),
     );
-    if (op.kind === 'contour') rows.push(field(CAM.plunge, numberInput(op.plungeFeed, 5, (v) => this.edit(() => (op.plungeFeed = Math.max(1, Math.round(v)))))));
+    if (op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'chamfer') {
+      rows.push(num(CAM.plunge, op.plungeFeed, 5, (v) => (op.plungeFeed = Math.max(1, Math.round(v)))));
+    }
     const cool = h('input');
     cool.type = 'checkbox';
     cool.checked = op.coolant;
@@ -204,22 +243,49 @@ export class CamPanel {
     return sel;
   }
 
-  private addOp(kind: CamOp['kind']): void {
+  private addOp(kind: CamOpKind): void {
     const ids = this.host.selection();
-    const toolNo = kind === 'drill' ? this.firstTool((t) => t.kind === 'drill') : this.firstTool((t) => t.kind !== 'drill');
+    const toolNo = this.defaultTool(kind);
     const tool = this.tools[toolNo];
     if (!tool) return;
     const rec = recommend(tool, this.material.get());
-    const n = this.store.job.ops.length + 1;
-    const op = kind === 'contour' ? newContourOp(newId('op'), `${CAM.contourName} ${n}`, ids, toolNo, rec) : newDrillOp(newId('op'), `${CAM.drillName} ${n}`, ids, toolNo, rec);
+    const name = `${OP_NAMES[kind]} ${this.store.job.ops.length + 1}`;
+    const id = newId('op');
+    const op: CamOp =
+      kind === 'contour'
+        ? newContourOp(id, name, ids, toolNo, rec)
+        : kind === 'pocket'
+          ? newPocketOp(id, name, ids, toolNo, rec)
+          : kind === 'face'
+            ? newFaceOp(id, name, ids, toolNo, rec)
+            : kind === 'chamfer'
+              ? newChamferOp(id, name, ids, toolNo, rec)
+              : newDrillOp(id, name, ids, toolNo, rec);
     this.edit(() => this.store.job.ops.push(op));
     this.selectedOp = op.id;
     this.render();
   }
 
-  private firstTool(pred: (t: ToolTable[number]) => boolean): number {
-    const hit = Object.entries(this.tools).find(([, t]) => pred(t));
-    return hit ? Number(hit[0]) : 1;
+  /** 작업 종류에 맞는 첫 공구: 드릴 → 드릴, 모따기 → 모따기, 면삭 → 가장 큰 평엔드밀, 포켓 → 가장 작은 평엔드밀 */
+  private defaultTool(kind: CamOpKind): number {
+    const all = Object.entries(this.tools).map(([n, t]) => ({ n: Number(n), t }));
+    const pick = (pred: (t: ToolTable[number]) => boolean, by?: (a: number, b: number) => number): number => {
+      const hits = all.filter((x) => pred(x.t));
+      if (by) hits.sort((a, b) => by(a.t.diameter, b.t.diameter));
+      return hits[0]?.n ?? all.find((x) => x.t.kind !== 'drill')?.n ?? 1;
+    };
+    switch (kind) {
+      case 'drill':
+        return pick((t) => t.kind === 'drill');
+      case 'chamfer':
+        return pick((t) => t.kind === 'chamfer');
+      case 'face':
+        return pick((t) => t.kind === 'flat', (a, b) => b - a);
+      case 'pocket':
+        return pick((t) => t.kind === 'flat', (a, b) => a - b);
+      case 'contour':
+        return pick((t) => t.kind === 'flat' || t.kind === 'bull');
+    }
   }
 
   private assign(op: CamOp): void {
@@ -238,7 +304,7 @@ export class CamPanel {
     const rec = recommend(tool, this.material.get());
     op.rpm = rec.rpm;
     op.feed = rec.feed;
-    if (op.kind === 'contour') op.plungeFeed = rec.plungeFeed;
+    if (op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'chamfer') op.plungeFeed = rec.plungeFeed;
   }
 
   private move(i: number, d: -1 | 1): void {
@@ -282,6 +348,23 @@ export class CamPanel {
     fn();
     this.store.changed();
   }
+}
+
+const CHAMFER_SIDES: readonly ['outside' | 'inside', string][] = [
+  ['outside', CAM.sideOutside],
+  ['inside', CAM.sideInside],
+];
+
+function choice<T extends string>(options: readonly (readonly [T, string])[], value: T, onChange: (v: T) => void): HTMLSelectElement {
+  const sel = h('select');
+  for (const [v, l] of options) {
+    const o = text('option', l);
+    o.value = v;
+    sel.append(o);
+  }
+  sel.value = value;
+  sel.addEventListener('change', () => onChange(sel.value as T));
+  return sel;
 }
 
 function section(title: string): HTMLElement {

@@ -18,7 +18,7 @@ export const POWER_ON_POSITION: Vec3 = { x: -120, y: -90, z: -60 };
 export function demoMachineSetup(): MachineSetup {
   const setup = defaultSetup();
   setup.workOffsets.G54 = { ...DEMO_STOCK_ORIGIN };
-  setup.lengthOffsets = { 1: 100, 2: 120, 3: 90, 4: 130, 5: 95 };
+  setup.lengthOffsets = { 1: 100, 2: 120, 3: 90, 4: 130, 5: 95, 6: 85 };
   setup.radiusOffsets = { 1: 5, 3: 3, 5: 4 };
   return setup;
 }
@@ -38,6 +38,7 @@ export function demoSimSetup(): SimSetup {
       3: { kind: 'flat', diameter: 6, length: 90, fluteLength: 18, name: 'FLAT D6' },
       4: { kind: 'drill', diameter: 10, length: 130, fluteLength: 50, name: 'DRILL D10' },
       5: { kind: 'ball', diameter: 8, length: 95, fluteLength: 20, name: 'BALL D8' },
+      6: { kind: 'chamfer', diameter: 10, tipDiameter: 1, pointAngleDeg: 90, flutes: 2, length: 85, fluteLength: 8, name: 'CHAMFER D10 90' },
     },
     cellSize: DEFAULT_CELL_SIZE_MM,
   };

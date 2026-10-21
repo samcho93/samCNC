@@ -6,6 +6,7 @@
 
 import { parseDxf, writeDxf } from '../../core/cam/dxf';
 import { generateProgram } from '../../core/cam/generate';
+import { stockWorkXY } from '../../core/cam/stock';
 import type { P } from '../../core/cam/geometry';
 import { checkProgram } from '../../core/check';
 import { interpret, isMotion, type MachineSetup } from '../../core/interp';
@@ -58,7 +59,7 @@ export class CamScreen {
       selectionChanged: () => undefined,
       status: (t) => setText(this.status, t),
     });
-    this.sketch.setStock(this.stockXY());
+    this.sketch.setStock(stockWorkXY(setup, sim));
     this.panel = new CamPanel(this.store, sim.tools, material, {
       selection: () => this.sketch.selection,
       highlight: (ids) => this.sketch.select(ids),
@@ -161,7 +162,7 @@ export class CamScreen {
 
   /** 작업 → G 코드 → 문법 검사·인터프리터 → 진단·경로 표시 */
   private regenerate(): void {
-    const res = generateProgram(this.store.job, { tools: this.sim.tools, material: this.material.get() });
+    const res = generateProgram(this.store.job, { tools: this.sim.tools, material: this.material.get(), stock: stockWorkXY(this.setup, this.sim) });
     this.source = res.source;
     setText(this.code, res.source);
     const check = checkProgram(res.source);
@@ -197,17 +198,5 @@ export class CamScreen {
       (m.kind === 'rapid' ? out.rapid : out.cut).push(pts);
     }
     return out;
-  }
-
-  /** 소재 윤곽 (작업 좌표 XY) */
-  private stockXY(): { min: P; max: P } {
-    const origin = this.sim.stockOrigin ?? this.setup.workOffsets[this.sim.stockWorkOffset];
-    const g54 = this.setup.workOffsets.G54;
-    const dx = origin.x - g54.x;
-    const dy = origin.y - g54.y;
-    return {
-      min: { x: this.sim.stock.min.x + dx, y: this.sim.stock.min.y + dy },
-      max: { x: this.sim.stock.max.x + dx, y: this.sim.stock.max.y + dy },
-    };
   }
 }

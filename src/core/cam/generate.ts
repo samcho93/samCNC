@@ -6,17 +6,22 @@
  *   진입·이탈은 시작점에서 공구 쪽 법선 방향으로 lead 만큼 떨어진 점 (보정 시작·취소 블록).
  *   깊이는 stepDown 씩 나누어 여러 층.
  * 드릴: 원의 중심·점 위치를 가까운 차례로 G81(펙 0) 또는 G83 으로.
+ * 포켓·면삭·모따기: CAM 이 공구 중심 경로를 계산한다 (area.ts, 보정 G40).
  * 같은 공구가 이어지면 공구를 다시 바꾸지 않는다.
  */
 
 import type { MaterialDef } from '../materials';
 import { CamCode, camMessage, type CamCodeValue, type MessageParams } from '../messages';
-import type { ToolTable } from '../sim/mill/tool';
+import type { ToolDef, ToolTable } from '../sim/mill/tool';
 import type { Diagnostic } from '../types';
 import { buildChain, orient, type Chain } from './chain';
 import { dist, endTangent, polar, segLength, segSweep, startTangent, type Entity, type P, type Seg } from './geometry';
-import type { CamJob, ContourOp, DrillOp } from './job';
+import type { CamJob, CamOp, ContourOp, DrillOp } from './job';
+import { planChamfer, planFace, planPocket } from './area';
+import { add, depthLevels, type Plan, type Report } from './plan';
 import { GcodeWriter, I, J, two, X, Y, Z } from './post';
+
+export { depthLevels } from './plan';
 
 export interface CamResult {
   source: string;
@@ -26,6 +31,8 @@ export interface CamResult {
 export interface GenerateContext {
   tools: ToolTable;
   material: MaterialDef;
+  /** 소재 윗면 XY 범위 (작업 좌표). 면삭에서 형상을 고르지 않았을 때 쓴다 */
+  stock?: { min: P; max: P };
 }
 
 export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
@@ -51,12 +58,14 @@ export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
       continue;
     }
     const entities = op.entityIds.map((id) => byId.get(id)).filter((e): e is Entity => e !== undefined);
-    const plan = op.kind === 'contour' ? planContour(op, entities, tool.diameter / 2, report) : planDrill(op, entities, report);
+    const plan = planOp(op, entities, tool, ctx, report);
     if (!plan) continue;
-    if (op.kind === 'contour' && op.depth > tool.fluteLength) {
-      report(CamCode.DepthOverFlute, { op: op.name, depth: op.depth, tool: op.tool, flute: tool.fluteLength });
+    const reach = op.kind === 'drill' ? undefined : op.kind === 'chamfer' ? plan.depth : op.depth;
+    if (reach !== undefined && reach > tool.fluteLength) {
+      report(CamCode.DepthOverFlute, { op: op.name, depth: round3(reach), tool: op.tool, flute: tool.fluteLength });
     }
     if (op.kind === 'drill' && tool.kind !== 'drill') report(CamCode.DrillNotDrillTool, { op: op.name, tool: op.tool });
+    if ((op.kind === 'contour' || op.kind === 'pocket' || op.kind === 'face') && tool.kind === 'drill') report(CamCode.MillWithDrill, { op: op.name, tool: op.tool });
 
     w.comment(`${op.name} - T${two(op.tool)} ${tool.name ?? tool.kind}`);
     const first = plan.start;
@@ -86,13 +95,23 @@ export function generateProgram(job: CamJob, ctx: GenerateContext): CamResult {
   return { source: w.text(), diagnostics: diags };
 }
 
-interface Plan {
-  /** 첫 XY 위치 (공구 교환 뒤 급속으로 가는 곳) */
-  start: P;
-  emit(w: GcodeWriter, job: CamJob): void;
+
+function planOp(op: CamOp, entities: Entity[], tool: ToolDef, ctx: GenerateContext, report: Report): Plan | undefined {
+  switch (op.kind) {
+    case 'contour':
+      return planContour(op, entities, tool.diameter / 2, report);
+    case 'drill':
+      return planDrill(op, entities, report);
+    case 'pocket':
+      return planPocket(op, entities, tool, report);
+    case 'face':
+      return planFace(op, entities, tool, ctx.stock, report);
+    case 'chamfer':
+      return planChamfer(op, entities, tool, report);
+  }
 }
 
-type Report = (code: CamCodeValue, params: MessageParams) => void;
+const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 // ───────────── 윤곽 ─────────────
 
@@ -187,19 +206,6 @@ function emitSeg(w: GcodeWriter, s: Seg): void {
   w.block(s.ccw ? 'G03' : 'G02', X(s.b.x), Y(s.b.y), I(s.c.x - s.a.x), J(s.c.y - s.a.y));
 }
 
-/** 각 층의 깊이 (양수, 마지막 = 최종 깊이) */
-export function depthLevels(depth: number, step: number): number[] {
-  const d = Math.max(0, depth);
-  const st = step > 0 ? step : d;
-  const out: number[] = [];
-  for (let z = st; z < d - 1e-6; z += st) out.push(z);
-  out.push(d);
-  return out;
-}
-
-function add(p: P, v: P, k: number): P {
-  return { x: p.x + v.x * k, y: p.y + v.y * k };
-}
 
 // ───────────── 드릴 ─────────────
 

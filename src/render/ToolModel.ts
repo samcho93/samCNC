@@ -110,6 +110,9 @@ function fluteParams(tool: ToolDef, length: number): FluteParams {
       return { radius, length, flutes: END_MILL_FLUTES, helixDeg: END_MILL_HELIX_DEG, tip: 'bull', cornerRadius: tool.cornerRadius ?? 0 };
     case 'flat':
       return { radius, length, flutes: END_MILL_FLUTES, helixDeg: END_MILL_HELIX_DEG, tip: 'flat' };
+    case 'chamfer':
+      // 모따기 공구는 곧은 날
+      return { radius, length, flutes: tool.flutes ?? 2, helixDeg: 0, tip: 'chamfer', pointAngleDeg: tool.pointAngleDeg ?? 90, tipRadius: (tool.tipDiameter ?? 0) / 2 };
   }
 }
 

@@ -12,6 +12,13 @@ export const CamCode = {
   DrillNotDrillTool: 'W-CAM-007',
   ClosedSideOnOpen: 'W-CAM-008',
   NoOperations: 'W-CAM-009',
+  NeedClosed: 'E-CAM-010',
+  ToolTooBig: 'E-CAM-011',
+  StepoverLarge: 'W-CAM-012',
+  NotChamferTool: 'E-CAM-013',
+  ChamferTooWide: 'E-CAM-014',
+  NoFaceArea: 'E-CAM-015',
+  MillWithDrill: 'W-CAM-016',
 } as const;
 
 export type CamCodeValue = (typeof CamCode)[keyof typeof CamCode];
@@ -61,6 +68,41 @@ const CAM_MESSAGES: Record<CamCodeValue, MessageDef> = {
     severity: 'warning',
     message: '켜져 있는 작업이 없습니다.',
     hint: '형상을 고르고 작업을 추가하세요.',
+  },
+  [CamCode.NeedClosed]: {
+    severity: 'error',
+    message: '{op}: 닫힌 형상이 필요합니다.',
+    hint: '포켓·모따기에는 시작점과 끝점이 만나는 형상(사각형·원·닫힌 선)을 고르세요.',
+  },
+  [CamCode.ToolTooBig]: {
+    severity: 'error',
+    message: '{op}: T{tool} (Ø{diameter}) 이(가) 들어갈 자리가 없습니다.',
+    hint: '더 작은 공구를 고르거나 벽 여유를 줄이세요.',
+  },
+  [CamCode.StepoverLarge]: {
+    severity: 'warning',
+    message: '{op}: 옆 간격 {pct}% 는 공구 지름보다 커서 깎이지 않는 곳이 생깁니다. 90% 로 줄였습니다.',
+    hint: '황삭은 보통 공구 지름의 40~60% 를 씁니다.',
+  },
+  [CamCode.NotChamferTool]: {
+    severity: 'error',
+    message: '{op}: T{tool} 은(는) 모따기 공구가 아닙니다.',
+    hint: '공구 목록에서 모따기 공구를 고르세요.',
+  },
+  [CamCode.ChamferTooWide]: {
+    severity: 'error',
+    message: '{op}: 모따기 C{width} 는 T{tool} 로 깎을 수 있는 폭(최대 C{max})보다 큽니다.',
+    hint: '모따기 폭이나 공구 끝 여유를 줄이거나 큰 모따기 공구를 쓰세요.',
+  },
+  [CamCode.NoFaceArea]: {
+    severity: 'error',
+    message: '{op}: 면삭할 영역이 없습니다.',
+    hint: '닫힌 형상을 고르거나, 형상을 고르지 않으면 소재 윗면 전체를 깎습니다.',
+  },
+  [CamCode.MillWithDrill]: {
+    severity: 'warning',
+    message: '{op}: T{tool} 은(는) 드릴입니다. 드릴로 옆으로 깎을 수 없습니다.',
+    hint: '엔드밀을 고르세요.',
   },
 };
 

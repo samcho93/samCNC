@@ -2,7 +2,7 @@
  * 머시닝센터 공구 형상. 공구 끝(가장 낮은 점)을 원점으로, 반경 r 위치의 공구 바닥 높이를 돌려준다.
  */
 
-export type ToolKind = 'flat' | 'ball' | 'bull' | 'drill';
+export type ToolKind = 'flat' | 'ball' | 'bull' | 'drill' | 'chamfer';
 
 export interface ToolDef {
   kind: ToolKind;
@@ -10,8 +10,10 @@ export interface ToolDef {
   diameter: number;
   /** 불노즈 코너 반경 [mm] (bull 만) */
   cornerRadius?: number;
-  /** 드릴 선단각 [deg] (drill 만, 기본 118°) */
+  /** 선단각 [deg] (drill 기본 118°, chamfer 기본 90° = 45° 모따기) */
   pointAngleDeg?: number;
+  /** 모따기 공구 끝 지름 [mm] (chamfer 만, 기본 0) */
+  tipDiameter?: number;
   /** 실제 공구 길이: 주축 게이지 라인 ~ 공구 끝 [mm] */
   length: number;
   /** 날 길이 [mm]. 이보다 깊이 들어가면 생크가 소재에 닿는다 */
@@ -29,6 +31,7 @@ export interface ToolDef {
 export type ToolTable = Record<number, ToolDef>;
 
 const DEFAULT_DRILL_POINT_ANGLE_DEG = 118;
+export const DEFAULT_CHAMFER_ANGLE_DEG = 90;
 
 /** 범용 홀더 형상 [mm] (특정 제조사 형상이 아님) */
 export const DEFAULT_HOLDER_DIAMETER_MM = 40;
@@ -66,6 +69,11 @@ export function toolProfile(tool: ToolDef): ToolProfile {
       const half = ((tool.pointAngleDeg ?? DEFAULT_DRILL_POINT_ANGLE_DEG) / 2) * DEG_TO_RAD;
       const k = 1 / Math.tan(half);
       return (r) => (r <= R ? r * k : undefined);
+    }
+    case 'chamfer': {
+      const tip = Math.min(Math.max((tool.tipDiameter ?? 0) / 2, 0), R);
+      const k = 1 / Math.tan(((tool.pointAngleDeg ?? DEFAULT_CHAMFER_ANGLE_DEG) / 2) * DEG_TO_RAD);
+      return (r) => (r > R ? undefined : r <= tip ? 0 : (r - tip) * k);
     }
   }
 }

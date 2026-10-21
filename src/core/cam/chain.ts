@@ -65,3 +65,26 @@ export function reverseChain(chain: Chain): Chain {
 export function orient(chain: Chain, ccw: boolean): Chain {
   return signedArea(chain) > 0 === ccw ? chain : reverseChain(chain);
 }
+
+/** 끝점으로 이어진 형상끼리 묶어 각각 체인으로 (포켓의 바깥 + 섬처럼 여러 윤곽) */
+export function buildChains(entities: readonly Entity[]): { chains: Chain[]; error?: ChainError } {
+  const segs = entities.map((e) => ({ e, s: entitySeg(e) })).filter((x): x is { e: Entity; s: Seg } => x.s !== undefined);
+  if (segs.length === 0) return { chains: [], error: 'empty' };
+  const left = [...segs];
+  const chains: Chain[] = [];
+  while (left.length > 0) {
+    const group = left.splice(0, 1);
+    for (let i = 0; i < group.length; i++) {
+      const g = group[i];
+      if (!g) continue;
+      for (let j = left.length - 1; j >= 0; j--) {
+        const o = left[j];
+        if (o && [o.s.a, o.s.b].some((p) => same(p, g.s.a) || same(p, g.s.b))) group.push(...left.splice(j, 1));
+      }
+    }
+    const r = buildChain(group.map((g) => g.e));
+    if (!r.chain) return { chains, error: r.error ?? 'empty' };
+    chains.push(r.chain);
+  }
+  return { chains };
+}

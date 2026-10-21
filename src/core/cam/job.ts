@@ -45,7 +45,45 @@ export interface DrillOp extends OpBase {
   retract: number;
 }
 
-export type CamOp = ContourOp | DrillOp;
+/** 포켓: 닫힌 형상 안쪽 전체 (안에 든 닫힌 형상은 섬), 등간격 오프셋으로 가운데에서 바깥으로 */
+export interface PocketOp extends OpBase {
+  kind: 'pocket';
+  depth: number;
+  stepDown: number;
+  /** 옆 이송 간격 [공구 지름의 %] */
+  stepoverPct: number;
+  /** 벽에 남길 여유 [mm] */
+  wallStock: number;
+  /** 경사 진입 각도 [deg] (0 이면 수직 진입) */
+  rampDeg: number;
+  plungeFeed: number;
+}
+
+/** 면삭: 고른 닫힌 형상(없으면 소재 윗면 전체)의 테두리 사각형을 지그재그로 */
+export interface FaceOp extends OpBase {
+  kind: 'face';
+  /** 깎을 두께 = 최종 Z 깊이 [mm, 양수] */
+  depth: number;
+  stepDown: number;
+  stepoverPct: number;
+}
+
+/** 모따기: 닫힌 형상 모서리를 모따기 공구로 (CAM 이 경로를 계산, 보정 없음) */
+export interface ChamferOp extends OpBase {
+  kind: 'chamfer';
+  side: 'outside' | 'inside';
+  /** 모따기 폭 C [mm] */
+  width: number;
+  /** 공구 끝이 모따기 아래로 더 내려가는 깊이 [mm] */
+  tipClearance: number;
+  lead: number;
+  plungeFeed: number;
+}
+
+export type CamOp = ContourOp | DrillOp | PocketOp | FaceOp | ChamferOp;
+export type CamOpKind = CamOp['kind'];
+
+type Rec = { rpm: number; feed: number; plungeFeed: number };
 
 export interface CamJob {
   version: 1;
@@ -72,6 +110,18 @@ export function isCamJob(v: unknown): v is CamJob {
 /** 새 윤곽 작업 (기본: 바깥, 깊이 3, 1.5 씩) */
 export function newContourOp(id: string, name: string, entityIds: string[], tool: number, rec: { rpm: number; feed: number; plungeFeed: number }): ContourOp {
   return { id, name, kind: 'contour', enabled: true, entityIds, tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, side: 'outside', depth: 3, stepDown: 1.5, lead: 8 };
+}
+
+export function newPocketOp(id: string, name: string, entityIds: string[], tool: number, rec: Rec): PocketOp {
+  return { id, name, kind: 'pocket', enabled: true, entityIds, tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, depth: 5, stepDown: 1.5, stepoverPct: 50, wallStock: 0, rampDeg: 3 };
+}
+
+export function newFaceOp(id: string, name: string, entityIds: string[], tool: number, rec: Rec): FaceOp {
+  return { id, name, kind: 'face', enabled: true, entityIds, tool, rpm: rec.rpm, feed: rec.feed, coolant: true, depth: 0.5, stepDown: 0.5, stepoverPct: 70 };
+}
+
+export function newChamferOp(id: string, name: string, entityIds: string[], tool: number, rec: Rec): ChamferOp {
+  return { id, name, kind: 'chamfer', enabled: true, entityIds, tool, rpm: rec.rpm, feed: rec.feed, plungeFeed: rec.plungeFeed, coolant: true, side: 'outside', width: 1, tipClearance: 0.5, lead: 3 };
 }
 
 /** 새 드릴 작업 (기본: 깊이 10, 펙 3, R 2) */
