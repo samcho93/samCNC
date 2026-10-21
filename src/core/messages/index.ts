@@ -11,3 +11,4 @@ export * from './interp';
 export * from './collision';
 export * from './controller';
 export * from './condition';
+export * from './cam';

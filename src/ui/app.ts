@@ -1,5 +1,5 @@
 /**
- * 앱 셸: NC 에디터 화면(에디터 + 검사 결과 + 공구 경로·모의 가공)과 가상 컨트롤러 화면.
+ * 앱 셸: NC 에디터 화면(에디터 + 검사 결과 + 공구 경로·모의 가공), 가상 컨트롤러 화면, CAM 화면(머시닝센터).
  * 블록 ↔ 경로 양방향 연결: 에디터 줄 선택 → 경로 강조, 경로 클릭 → 에디터 줄 선택.
  */
 
@@ -12,6 +12,7 @@ import type { Diagnostic } from '../core/types';
 import { PathViewer, type ViewDirection } from '../render/PathViewer';
 import { ConfigStore } from './config';
 import type { MotionSink } from '../core/controller/types';
+import { CamScreen } from './cam/screen';
 import { ControllerScreen } from './controller/screen';
 import { latheSpec, millSpec, type ControllerSpec } from './controller/spec';
 import { LatheConfigStore } from './latheConfig';
@@ -22,7 +23,7 @@ import { SAMPLE_CATEGORIES, SAMPLES, sampleById, samplesFor, type Sample, type S
 import { DEFAULT_MATERIAL, isMaterialKey, MATERIAL_KEYS, MATERIALS } from '../core/materials';
 import { MaterialStore } from './materialStore';
 import { latheProfile, loadMachineKind, MACHINE_KINDS, millProfile, saveMachineKind, type MachineProfile } from './machines';
-import { STRINGS } from './strings';
+import { CAM, STRINGS } from './strings';
 
 /** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
 const RECHECK_DELAY_MS = 400;
@@ -46,7 +47,12 @@ export function mountApp(root: HTMLElement): void {
   const tabs = h('nav', 'screen-tabs');
   const editorTab = button(STRINGS.screenEditor, () => showScreen('editor'));
   const controllerTab = button(STRINGS.screenController, () => showScreen('controller'));
-  tabs.append(editorTab, controllerTab);
+  const camTab = button(CAM.tab, () => showScreen('cam'));
+  if (latheStore) {
+    camTab.disabled = true;
+    camTab.title = CAM.tabLatheNote;
+  }
+  tabs.append(editorTab, controllerTab, camTab);
   // 기계 선택: 바꾸면 화면 전체를 그 기계용으로 다시 연다 (워커·3D 화면 정리)
   const machines = h('nav', 'screen-tabs machine-tabs');
   for (const k of MACHINE_KINDS) {
@@ -109,16 +115,33 @@ export function mountApp(root: HTMLElement): void {
   const dialog = buildInfoDialog();
   const controllerHost = h('main', 'app-main controller-host');
   controllerHost.hidden = true;
-  root.append(header, main, controllerHost, dialog);
+  const camHost = h('main', 'app-main cam-host');
+  camHost.hidden = true;
+  root.append(header, main, controllerHost, camHost, dialog);
 
-  // 화면 전환: NC 에디터(작성·검증) ↔ 가상 컨트롤러(조작 훈련)
+  // 화면 전환: NC 에디터(작성·검증) ↔ 가상 컨트롤러(조작 훈련) ↔ CAM(형상 → NC 프로그램)
   let controllerScreen: ControllerScreen | undefined;
-  const showScreen = (which: 'editor' | 'controller'): void => {
+  let camScreen: CamScreen | undefined;
+  const showScreen = (which: 'editor' | 'controller' | 'cam'): void => {
     const toController = which === 'controller';
-    main.hidden = toController;
+    main.hidden = which !== 'editor';
     controllerHost.hidden = !toController;
-    editorTab.classList.toggle('active', !toController);
+    camHost.hidden = which !== 'cam';
+    editorTab.classList.toggle('active', which === 'editor');
     controllerTab.classList.toggle('active', toController);
+    camTab.classList.toggle('active', which === 'cam');
+    if (which === 'cam') {
+      camScreen ??= new CamScreen(camHost, store.config.setup, store.config.sim, material, (source) => {
+        // 만든 프로그램을 NC 에디터로 → 검사·모의 가공
+        editor.value = source;
+        saveProgram(profile, source);
+        runProgram();
+        showScreen('editor');
+      });
+      camScreen.show();
+    } else {
+      camScreen?.hide();
+    }
     if (toController) {
       // WebGL 화면은 처음 열 때 만든다
       controllerScreen ??= new ControllerScreen(controllerHost, makeSpec, (source) => {
