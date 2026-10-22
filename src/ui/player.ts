@@ -3,6 +3,7 @@
  * 재생 시간에 맞춰 워커에 절삭을 요청하고, 공구 모델 위치와 소재 메시를 갱신한다.
  */
 
+import type { DrawingSource } from '../core/drawing/types';
 import type { Motion, TimelineItem } from '../core/interp/types';
 import type { Collision } from '../core/sim/collision/types';
 import type { Diagnostic } from '../core/types';
@@ -144,6 +145,11 @@ export class SimPlayer {
   }
 
   /** 새 타임라인 (프로그램을 고쳐 다시 실행했을 때) */
+  /** 지금까지 깎은 모양 (2D 도면). 모의 가공 전이면 undefined */
+  drawingSource(): DrawingSource | undefined {
+    return this.stock?.drawingSource?.();
+  }
+
   load(timeline: readonly TimelineItem[]): void {
     this.pause();
     this.pb = buildPlayback(timeline);

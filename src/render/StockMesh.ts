@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import type { DrawingSource } from '../core/drawing/types';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { TapHole } from '../core/sim/mill/taps';
 import type { GridInfo } from '../core/sim/protocol';
@@ -48,6 +49,8 @@ export class StockMesh {
   private readonly skirt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly uncut: THREE.Color;
   private readonly cut: THREE.Color;
+  /** 나사산을 그린 탭 구멍 (도면에 쓴다) */
+  private readonly taps: TapHole[] = [];
   private readonly side: THREE.Color;
 
   /** @param colors 소재 겉면·깎인 면 색 (소재 종류별, 없으면 기본 색) */
@@ -81,6 +84,7 @@ export class StockMesh {
    * 구멍 둘레 윗면부터 탭 끝 조금 위까지, 호칭 지름(골)과 안지름(산) 사이를 오가는 나선 면.
    */
   addTapThread(hole: TapHole): void {
+    this.taps.push(hole);
     const R = hole.diameter / 2;
     // 구멍 안은 이미 깎였으므로 테두리 조금 바깥의 윗면을 본다
     const top = this.maxHeightUnder(hole.x, hole.y, R + RIM_CELLS * this.grid.cell);
@@ -97,6 +101,11 @@ export class StockMesh {
     mesh.position.set(hole.x, hole.y, 0);
     mesh.userData.tapThread = true;
     this.object.add(mesh);
+  }
+
+  /** 지금 깎인 모양 (도면 만들기) */
+  drawingSource(): DrawingSource {
+    return { kind: 'mill', grid: { ...this.grid }, heights: this.heights.slice(), taps: this.taps.map((t) => ({ ...t })) };
   }
 
   /** (x, y) 중심 반경 radius 안 소재의 가장 높은 윗면 Z. 소재 밖이면 undefined */

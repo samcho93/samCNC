@@ -25,7 +25,9 @@ import { SAMPLE_CATEGORIES, SAMPLES, sampleById, samplesFor, type Sample, type S
 import { DEFAULT_MATERIAL, isMaterialKey, MATERIAL_KEYS, MATERIALS } from '../core/materials';
 import { MaterialStore } from './materialStore';
 import { latheProfile, loadMachineKind, MACHINE_KINDS, millProfile, saveMachineKind, type MachineProfile } from './machines';
-import { CAM, STRINGS } from './strings';
+import { CAM, DRAW, STRINGS } from './strings';
+import { DrawingDialog } from './drawing/dialog';
+import type { TitleInfo } from '../core/drawing/types';
 
 /** 입력이 멈춘 뒤 다시 검사할 때까지 기다리는 시간 [ms] */
 const RECHECK_DELAY_MS = 400;
@@ -251,6 +253,16 @@ export function mountApp(root: HTMLElement): void {
     playerHost.append(player.element);
   }
 
+  // 2D 도면: 지금까지 모의 가공한 모양으로 3면도 한 장
+  const drawing = new DrawingDialog({
+    source: () => player?.drawingSource(),
+    title: () => drawingTitle(editor.value, kind, material),
+  });
+  const drawingBtn = button(DRAW.button, () => drawing.open());
+  drawingBtn.title = DRAW.buttonHint;
+  toolbar.append(drawingBtn);
+  root.append(drawing.element);
+
   let result: CheckResult | undefined;
   let firstRun = true;
 
@@ -440,6 +452,21 @@ function buildSamplePicker(
   });
   box.append(select, desc);
   return box;
+}
+
+/** 표제란 기본값: 예제 이름 또는 프로그램 번호 줄의 주석, O 번호, 소재, 기계, 오늘 날짜 */
+function drawingTitle(source: string, machine: MachineProfile['kind'], material: MaterialStore): Omit<TitleInfo, 'author'> {
+  const sample = SAMPLES.find((s) => s.source === source);
+  const m = /^\s*O(\d{1,5})\s*(?:\(([^)]*)\))?/m.exec(source);
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return {
+    name: sample?.title ?? m?.[2]?.trim() ?? '',
+    number: m?.[1] ? `O${m[1].padStart(4, '0')}` : '',
+    material: MATERIALS[material.get().key].name,
+    date,
+    machine: STRINGS.machineKinds[machine],
+  };
 }
 
 function loadProgram(profile: MachineProfile): string {

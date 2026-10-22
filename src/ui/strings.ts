@@ -416,3 +416,27 @@ export const CAM = {
   latheFinishPasses: '정삭 횟수',
   latheThreadNote: (d: number, p: number): string => `나사산 높이 ${(0.6134 * p).toFixed(2)} · 골 지름 ${(d - 2 * 0.6134 * p).toFixed(2)} (미터 보통 나사 바깥 나사)`,
 } as const;
+
+/** 2D 도면 만들기 */
+export const DRAW = {
+  button: '도면',
+  buttonHint: '지금까지 모의 가공한 모양으로 3면도(정면·평면·우측면) 한 장을 만듭니다',
+  title: '도면 생성',
+  intro: '모의 가공으로 깎인 모양에서 3각법 3면도를 뽑아 한 장의 도면으로 만듭니다. 치수는 모의 가공 결과에서 잰 값입니다.',
+  name: '도명',
+  number: '도번',
+  author: '작성자',
+  paper: '용지',
+  scale: '척도',
+  auto: '자동',
+  format: '파일 형식',
+  formats: { dxf: 'DXF (CAD)', pdf: 'PDF (인쇄)', dwg: 'DWG' },
+  dwgNote: 'DWG 는 제조사 전용 형식이라 DXF 로 저장합니다. CAD 프로그램에서 DXF 파일을 연 뒤 DWG 로 다시 저장하세요.',
+  save: '저장',
+  saving: '만드는 중…',
+  noStock: '먼저 모의 가공을 실행하세요 (깎인 소재가 없습니다).',
+  info: (paper: string, scale: string): string => `${paper} 가로 · 척도 ${scale} · 3각법`,
+  saved: (file: string): string => `저장했습니다: ${file}`,
+  failed: (msg: string): string => `저장하지 못했습니다: ${msg}`,
+  defaultName: '부품',
+} as const;

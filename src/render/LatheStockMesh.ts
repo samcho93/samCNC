@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { latheGaps, type LatheGaps } from '../core/lathe/sim/gaps';
+import type { DrawingSource } from '../core/drawing/types';
 import type { LatheStock } from '../core/lathe/types';
 import type { ThreadPass } from '../core/sim/features';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
@@ -109,6 +110,16 @@ export class LatheStockMesh {
     const z0 = originX + i0 * cell;
     const z1 = originX + (i1 + 1) * cell;
     for (const t of this.threads) if (t.z1 >= z0 && t.z0 <= z1) this.refreshThread(t);
+  }
+
+  /** 지금 깎인 모양 (도면 만들기) */
+  drawingSource(): DrawingSource {
+    return {
+      kind: 'lathe',
+      grid: { ...this.grid },
+      heights: this.heights.slice(),
+      threads: this.threads.map((t) => ({ z0: t.z0, z1: t.z1, lead: t.lead, root: t.root, crest: t.crest })),
+    };
   }
 
   /** 나사 절삭 한 번을 다 깎았다: 같은 리드로 겹치는 구간이면 넓히고, 나선 면을 다시 그린다 */

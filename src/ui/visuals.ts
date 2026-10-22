@@ -7,6 +7,7 @@ import type { LatheSimSetup } from '../core/lathe/types';
 import type { SimConfig } from '../core/sim/engine';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { SimSetup } from '../core/sim/mill/simulator';
+import type { DrawingSource } from '../core/drawing/types';
 import type { CutFeature } from '../core/sim/features';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
@@ -30,6 +31,8 @@ export interface StockVisual {
   touch(tool: number, machine: Vec3): TouchGap[];
   /** 다 깎은 탭 구멍·나사 절삭의 나사산 면 */
   addFeature?(feature: CutFeature): void;
+  /** 지금 깎인 모양 (2D 도면 만들기) */
+  drawingSource?(): DrawingSource;
 }
 
 export interface MachineVisuals {
@@ -84,6 +87,7 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>, 
         addFeature: (f) => {
           if (f.kind === 'tap') mesh.addTapThread(f);
         },
+        drawingSource: () => mesh.drawingSource(),
         touch: (n, m) => {
           // 실제 공구 끝(게이지 라인 − 실제 공구 길이)과 그 아래 소재 윗면
           const t = config().sim.tools[n];
@@ -138,6 +142,7 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
         addFeature: (f) => {
           if (f.kind === 'thread') mesh.addThread(f);
         },
+        drawingSource: () => mesh.drawingSource(),
         touch: (n, m) => {
           const tip = latheTip(config().sim, n, m);
           const g = mesh.gaps(tip.x - sim.stockOrigin.x, tip.z - sim.stockOrigin.z);
