@@ -10,6 +10,7 @@ import { analyzeProgram } from '../src/core/pipeline';
 import { demoLatheSetup, demoLatheSimSetup } from '../src/core/lathe/demo';
 import { analyzeLatheProgram } from '../src/core/lathe/pipeline';
 import { INNER_ROW, OUTER_ROW } from '../src/core/lathe/sim/profile';
+import { findThreadPasses } from '../src/core/sim/features';
 import { findTapHoles } from '../src/core/sim/mill/taps';
 
 /** 테스트 속도를 위해 격자를 조금 키운다 */
@@ -198,6 +199,18 @@ describe('선반 정상 예제: 진단·충돌 없이 끝까지 실행된다', (
     expect(radiusAt(r, -8)).toBeGreaterThan(18.9);
     expect(radiusAt(r, -8)).toBeLessThan(19.9);
     expect(radiusAt(r, -41.5)).toBeCloseTo(0, 3);
+  });
+
+  it('L28-multi-tool: G76 나사 절삭 패스를 찾는다 (리드 1.5, 끝면 앞 ~ Z−18.5)', () => {
+    const r = analyzeLathe('L28-multi-tool');
+    const passes = findThreadPasses(r.motions, demoLatheSimSetup());
+    expect(passes.length).toBeGreaterThan(3);
+    for (const p of passes) {
+      expect(p.lead).toBeCloseTo(1.5, 6);
+      expect(p.z0).toBeGreaterThan(-18.6);
+      expect(p.z0).toBeLessThan(-17.5);
+      expect(p.z1).toBeGreaterThan(0);
+    }
   });
 
   it('L02-taper-arc: 테이퍼 중간 Ø25 (Z−5)', () => {

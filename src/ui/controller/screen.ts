@@ -171,8 +171,8 @@ export class ControllerScreen {
       this.stock?.applyPatch(rect, data);
       this.viewer?.requestRender();
     };
-    this.sim.onTap = (hole) => {
-      this.stock?.addTap?.(hole);
+    this.sim.onFeature = (f) => {
+      this.stock?.addFeature?.(f);
       this.viewer?.requestRender();
     };
     this.sim.onDone = (cursor, summary) => {

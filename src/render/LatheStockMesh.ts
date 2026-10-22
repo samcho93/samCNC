@@ -3,6 +3,8 @@
  * 꺾은선 = 바깥 반경 (왼쪽→오른쪽) + 안쪽 반경 (오른쪽→왼쪽). 깎인 Z 구간의 정점만 부분 갱신한다.
  * 소재가 없는 칸(끝면 너머, 절단 홈)은 옆 소재 칸의 구멍 가장자리로 모은다: 그대로 반경 0 으로 그리면
  * 끝면이 중심축까지 내려가 드릴·보링 구멍 입구를 막아 버린다.
+ * 나사 절삭 구간은 회전 프로파일로는 고리 모양 톱니밖에 안 되므로, 골 반경으로 평평하게 그리고
+ * 그 위에 골(안)과 산(바깥) 사이를 오가는 나선 면을 덧그린다.
  * 좌표는 선반 좌표 (x·y = 반경 방향, z = 주축), 소재 기준점(stockOrigin)으로 옮겨 놓는다.
  * 척은 자체 제작 단순 형상(원기둥)이다.
  */
@@ -10,6 +12,7 @@
 import * as THREE from 'three';
 import { latheGaps, type LatheGaps } from '../core/lathe/sim/gaps';
 import type { LatheStock } from '../core/lathe/types';
+import type { ThreadPass } from '../core/sim/features';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
@@ -22,6 +25,21 @@ const SEGMENTS = 48;
 const CUT_EPSILON_MM = 1e-3;
 /** 빈 칸에서 소재 칸을 찾는 최대 거리 [칸] */
 const SOLID_SEARCH_CELLS = 4000;
+/** 나사산 나선 면 분할: 둘레, 리드마다 */
+const THREAD_SEGMENTS = 64;
+const THREAD_ROWS_PER_LEAD = 10;
+/** 이보다 얕으면 나사산을 그리지 않는다 [mm] */
+const MIN_THREAD_DEPTH_MM = 0.01;
+
+/** 나사 절삭 구간 (소재 좌표 Z) 과 지금 골·산 반경, 덧그린 나선 면 */
+interface ThreadZone {
+  z0: number;
+  z1: number;
+  lead: number;
+  root: number;
+  crest: number;
+  mesh?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+}
 /** 척 조: 개수, 폭, 깊이(Z), 바깥 끝 (척 반경 비율) */
 const JAWS = 3;
 const JAW_WIDTH_MM = 18;
@@ -47,6 +65,7 @@ export class LatheStockMesh {
   private readonly uncut: THREE.Color;
   private readonly cut: THREE.Color;
   private readonly profileCount: number;
+  private readonly threads: ThreadZone[] = [];
 
   /** @param colors 소재 겉면·깎인 면 색 (소재 종류별) */
   constructor(
@@ -84,10 +103,25 @@ export class LatheStockMesh {
     i0 = Math.max(0, i0 - 1);
     i1 = Math.min(nx - 1, i1 + 1);
     this.write(i0, i1);
-    const geom = this.mesh.geometry;
-    for (const name of ['position', 'normal', 'color'] as const) {
-      (geom.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    this.markDirty();
+    // 나사 구간을 다시 깎았으면 (더 깊은 절입, 모따기·절단) 골·산을 다시 잰다
+    const { originX, cell } = this.grid;
+    const z0 = originX + i0 * cell;
+    const z1 = originX + (i1 + 1) * cell;
+    for (const t of this.threads) if (t.z1 >= z0 && t.z0 <= z1) this.refreshThread(t);
+  }
+
+  /** 나사 절삭 한 번을 다 깎았다: 같은 리드로 겹치는 구간이면 넓히고, 나선 면을 다시 그린다 */
+  addThread(pass: ThreadPass): void {
+    let t = this.threads.find((x) => Math.abs(x.lead - pass.lead) < 1e-6 && pass.z0 <= x.z1 + x.lead && pass.z1 >= x.z0 - x.lead);
+    if (t) {
+      t.z0 = Math.min(t.z0, pass.z0);
+      t.z1 = Math.max(t.z1, pass.z1);
+    } else {
+      t = { z0: pass.z0, z1: pass.z1, lead: pass.lead, root: 0, crest: 0 };
+      this.threads.push(t);
     }
+    this.refreshThread(t);
   }
 
   /** 주축 회전: 소재·척을 주축(Z) 둘레로 angle [rad] 만큼 */
@@ -118,6 +152,10 @@ export class LatheStockMesh {
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    for (const t of this.threads) {
+      t.mesh?.geometry.dispose();
+      t.mesh?.material.dispose();
+    }
     disposeObject(this.chuck);
   }
 
@@ -142,7 +180,11 @@ export class LatheStockMesh {
   private cellShape(i: number): [number, number, number] {
     const { nx, originX, cell } = this.grid;
     const z = originX + (i + 0.5) * cell;
-    if (this.solid(i)) return [this.heights[i] ?? 0, this.heights[nx + i] ?? 0, z];
+    if (this.solid(i)) {
+      const t = this.threadAt(z);
+      const outer = this.heights[i] ?? 0;
+      return [t && t.crest - t.root >= MIN_THREAD_DEPTH_MM ? Math.min(outer, t.root) : outer, this.heights[nx + i] ?? 0, z];
+    }
     for (let d = 1; d <= SOLID_SEARCH_CELLS; d++) {
       const l = i - d;
       const r = i + d;
@@ -157,6 +199,52 @@ export class LatheStockMesh {
       }
     }
     return [0, 0, z];
+  }
+
+  private threadAt(z: number): ThreadZone | undefined {
+    for (const t of this.threads) if (z >= t.z0 && z <= t.z1) return t;
+    return undefined;
+  }
+
+  private markDirty(): void {
+    const geom = this.mesh.geometry;
+    for (const name of ['position', 'normal', 'color'] as const) {
+      (geom.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    }
+  }
+
+  /** 구간의 골(가장 작은 바깥 반경)·산(가장 큰) 을 재서 프로파일을 골로 펴고 나선 면을 다시 만든다 */
+  private refreshThread(t: ThreadZone): void {
+    const { nx, originX, cell } = this.grid;
+    const i0 = Math.max(0, Math.ceil((t.z0 - originX) / cell - 0.5));
+    const i1 = Math.min(nx - 1, Math.floor((t.z1 - originX) / cell - 0.5));
+    let root = Infinity;
+    let crest = 0;
+    for (let i = i0; i <= i1; i++) {
+      if (!this.solid(i)) continue;
+      const r = this.heights[i] ?? 0;
+      root = Math.min(root, r);
+      crest = Math.max(crest, r);
+    }
+    if (!Number.isFinite(root)) root = crest = 0;
+    t.root = root;
+    t.crest = crest;
+    this.write(Math.max(0, i0 - 1), Math.min(nx - 1, i1 + 1));
+    this.markDirty();
+    if (t.mesh) {
+      this.object.remove(t.mesh);
+      t.mesh.geometry.dispose();
+      t.mesh.material.dispose();
+      delete t.mesh;
+    }
+    if (crest - root < MIN_THREAD_DEPTH_MM) return;
+    const material = stockMaterial({ color: this.cut, side: THREE.DoubleSide });
+    // 보기 화면이 소재에 붙여 준 환경 맵 (나중에 더하는 물체라 PathViewer.add 를 거치지 않는다)
+    material.envMap = this.mesh.material.envMap;
+    material.envMapIntensity = this.mesh.material.envMapIntensity;
+    t.mesh = new THREE.Mesh(threadGeometry(t), material);
+    t.mesh.userData.sectionable = true;
+    this.object.add(t.mesh);
   }
 
   private build(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
@@ -314,4 +402,42 @@ function buildChuck(stock: LatheStock): { group: THREE.Group; jaws: { group: THR
     group.add(b);
   }
   return { group, jaws };
+}
+
+/**
+ * 수나사 면 (소재 좌표, z0 → z1): 반경 = 골 + (산 − 골) × 삼각파(나선 위상).
+ * 위상이 한 바퀴에 리드만큼 Z 로 나아가 나선이 된다.
+ */
+function threadGeometry(t: ThreadZone): THREE.BufferGeometry {
+  const rows = Math.max(2, Math.ceil(((t.z1 - t.z0) / t.lead) * THREAD_ROWS_PER_LEAD));
+  const ring = THREAD_SEGMENTS + 1;
+  const pos = new Float32Array((rows + 1) * ring * 3);
+  const depth = t.crest - t.root;
+  for (let j = 0; j <= rows; j++) {
+    const z = t.z0 + ((t.z1 - t.z0) * j) / rows;
+    for (let s = 0; s <= THREAD_SEGMENTS; s++) {
+      const th = (s / THREAD_SEGMENTS) * Math.PI * 2;
+      const phase = ((((z - t.z0) / t.lead + th / (Math.PI * 2)) % 1) + 1) % 1;
+      const r = t.root + depth * (1 - Math.abs(2 * phase - 1));
+      const o = (j * ring + s) * 3;
+      pos[o] = r * Math.cos(th);
+      pos[o + 1] = r * Math.sin(th);
+      pos[o + 2] = z;
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j < rows; j++) {
+    for (let s = 0; s < THREAD_SEGMENTS; s++) {
+      const a = j * ring + s;
+      const b = a + 1;
+      const c = a + ring;
+      const d = c + 1;
+      index.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }

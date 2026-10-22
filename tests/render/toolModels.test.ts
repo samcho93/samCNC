@@ -141,3 +141,48 @@ describe('머시닝센터 소재 메시', () => {
     expect(rMin).toBeCloseTo(5 - 0.541 * 1.5, 3);
   });
 });
+
+describe('선반 나사산', () => {
+  it('나사 구간은 골 반경으로 펴고, 골~산 사이 나선 면을 덧그린다', () => {
+    const sim = demoLatheSimSetup();
+    const p = createProfile(sim.stock, 0.05);
+    // Z−17 ~ Z0 에 리드 1.5, 산 Ø40 · 골 Ø38.16 톱니
+    const lead = 1.5;
+    for (let i = 0; i < p.nx; i++) {
+      const z = p.originX + (i + 0.5) * p.cell;
+      if (z >= 0) p.heights[i] = 0;
+      else if (z > -17) {
+        const ph = (((z / lead) % 1) + 1) % 1;
+        p.heights[i] = 19.08 + 0.92 * Math.abs(2 * ph - 1);
+      } else p.heights[i] = 20;
+    }
+    const mesh = new LatheStockMesh(p, p.heights, sim.stock, sim.stockOrigin);
+    mesh.addThread({ motionIndex: 0, z0: -17, z1: 0, lead });
+    const body = mesh.object.children[0] as THREE.Mesh;
+    const thread = mesh.object.children.at(-1) as THREE.Mesh;
+    expect(thread).not.toBe(body);
+    const radii = (m: THREE.Mesh, z0: number, z1: number): [number, number] => {
+      const pos = m.geometry.getAttribute('position');
+      let lo = Infinity;
+      let hi = 0;
+      for (let k = 0; k < pos.count; k++) {
+        const z = pos.getZ(k);
+        if (z < z0 || z > z1) continue;
+        const r = Math.hypot(pos.getX(k), pos.getY(k));
+        // 바깥 면만 (안쪽 프로파일 = 중심선)
+        if (r < 1) continue;
+        lo = Math.min(lo, r);
+        hi = Math.max(hi, r);
+      }
+      return [lo, hi];
+    };
+    // 소재 면: 나사 구간 안은 골 반경 하나
+    const [blo, bhi] = radii(body, -16, -1);
+    expect(blo).toBeCloseTo(19.08, 1);
+    expect(bhi).toBeCloseTo(blo, 4);
+    // 나선 면: 골 ~ 산
+    const [tlo, thi] = radii(thread, -17, 0);
+    expect(tlo).toBeCloseTo(blo, 4);
+    expect(thi).toBeCloseTo(20, 1);
+  });
+});

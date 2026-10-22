@@ -136,8 +136,8 @@ export class SimPlayer {
       this.stock?.applyPatch(rect, data);
       deps.viewer.requestRender();
     };
-    this.client.onTap = (hole) => {
-      this.stock?.addTap?.(hole);
+    this.client.onFeature = (f) => {
+      this.stock?.addFeature?.(f);
       deps.viewer.requestRender();
     };
     this.client.onDone = (_cursor, summary) => this.showSummary(summary);

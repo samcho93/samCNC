@@ -7,23 +7,22 @@ import type { Motion } from '../core/interp/types';
 import type { SimConfig } from '../core/sim/engine';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { SimCursor, SimSummary } from '../core/sim/mill/simulator';
-import { findTapHoles, type TapHole } from '../core/sim/mill/taps';
-import type { ToolDef } from '../core/sim/mill/tool';
+import { findFeatures, type CutFeature } from '../core/sim/features';
 import type { FromWorker, GridInfo, ToWorker } from '../core/sim/protocol';
 
 export class SimClient {
   onReady: (grid: GridInfo, heights: Float32Array) => void = () => undefined;
   onPatch: (rect: DirtyRect, data: Float32Array) => void = () => undefined;
   onDone: (cursor: SimCursor, summary: SimSummary) => void = () => undefined;
-  /** 탭 구멍 하나를 다 깎았다 (머시닝센터: 나사산 면을 덧그린다) */
-  onTap: (hole: TapHole) => void = () => undefined;
+  /** 탭 구멍·나사 절삭 하나를 다 깎았다 (나사산 면을 덧그린다) */
+  onFeature: (feature: CutFeature) => void = () => undefined;
 
-  /** 탭 구멍 (이동 번호 순), 다음에 알릴 것, 지금까지 받은 이동 수, 가장 멀리 요청한 절삭 위치 */
-  private taps: TapHole[] = [];
-  private nextTap = 0;
+  /** 가공 형상 (이동 번호 순), 다음에 알릴 것, 지금까지 받은 이동 수, 가장 멀리 요청한 절삭 위치 */
+  private features: CutFeature[] = [];
+  private nextFeature = 0;
   private motionCount = 0;
   private cutRequested = 0;
-  private tools: Readonly<Record<number, ToolDef>> | undefined;
+  private config: SimConfig | undefined;
 
   private readonly worker: Worker;
   private generation = 0;
@@ -40,9 +39,9 @@ export class SimClient {
     this.generation++;
     this.busy = false;
     this.pending = undefined;
-    this.tools = config.kind === 'mill' ? config.sim.tools : undefined;
-    this.taps = this.tools ? findTapHoles(motions, this.tools) : [];
-    this.nextTap = 0;
+    this.config = config;
+    this.features = findFeatures(motions, config);
+    this.nextFeature = 0;
     this.motionCount = motions.length;
     this.cutRequested = 0;
     this.worker.postMessage({ type: 'init', generation: this.generation, motions, config } satisfies ToWorker);
@@ -64,9 +63,9 @@ export class SimClient {
    */
   append(motions: Motion[]): void {
     this.flushPending();
-    if (this.tools) {
+    if (this.config) {
       const base = this.motionCount;
-      for (const h of findTapHoles(motions, this.tools)) this.taps.push({ ...h, motionIndex: h.motionIndex + base });
+      for (const f of findFeatures(motions, this.config)) this.features.push({ ...f, motionIndex: f.motionIndex + base });
     }
     this.motionCount += motions.length;
     this.worker.postMessage({ type: 'append', generation: this.generation, motions } satisfies ToWorker);
@@ -74,8 +73,8 @@ export class SimClient {
 
   skipTo(index: number): void {
     this.flushPending();
-    // 건너뛴 이동(깎지 않음)의 탭 구멍은 알리지 않는다
-    this.taps = this.taps.filter((h, k) => k < this.nextTap || h.motionIndex < this.cutRequested || h.motionIndex >= index);
+    // 건너뛴 이동(깎지 않음)의 형상은 알리지 않는다
+    this.features = this.features.filter((f, k) => k < this.nextFeature || f.motionIndex < this.cutRequested || f.motionIndex >= index);
     this.worker.postMessage({ type: 'skipTo', generation: this.generation, index } satisfies ToWorker);
   }
 
@@ -105,7 +104,7 @@ export class SimClient {
     if (msg.type === 'ready') this.onReady(msg.grid, msg.heights);
     else if (msg.type === 'patch') this.onPatch(msg.rect, msg.data);
     else {
-      for (let h = this.taps[this.nextTap]; h && h.motionIndex < msg.cursor.index; h = this.taps[++this.nextTap]) this.onTap(h);
+      for (let f = this.features[this.nextFeature]; f && f.motionIndex < msg.cursor.index; f = this.features[++this.nextFeature]) this.onFeature(f);
       this.onDone(msg.cursor, msg.summary);
       this.busy = false;
       const next = this.pending;
