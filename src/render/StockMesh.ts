@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
+import type { TapHole } from '../core/sim/mill/taps';
 import type { GridInfo } from '../core/sim/protocol';
 import { THEME } from './theme';
 
@@ -25,6 +26,14 @@ const SIDE_SHADE = 0.82;
  * 그대로 받으면 윗면이 하얗게 떠서 깎인 모양이 보이지 않는다 → 환경광을 조금만 받는다.
  */
 const STOCK_ENV_INTENSITY = 0.18;
+
+/** 미터 나사 암나사 산 높이 (≈ 0.541 × 피치) */
+const THREAD_DEPTH_PER_PITCH = 0.541;
+/** 나사산 면 분할: 둘레, 피치마다 */
+const THREAD_SEGMENTS = 40;
+const THREAD_ROWS_PER_PITCH = 6;
+/** 탭 구멍 윗면을 찾을 때 테두리 바깥으로 더 보는 칸 수 */
+const RIM_CELLS = 2;
 export function stockMaterial(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.18, ...p });
   // 장면 환경광은 재질 세기를 무시하므로, 보기 화면이 이 값으로 환경 맵을 직접 단다 (PathViewer.add)
@@ -65,6 +74,29 @@ export class StockMesh {
     }
     this.updateTop(rect);
     this.updateSkirt();
+  }
+
+  /**
+   * 탭 구멍의 나사산 면을 덧그린다 (높이맵은 나사산을 나타낼 수 없어 구멍 벽이 계단처럼 보인다).
+   * 구멍 둘레 윗면부터 탭 끝 조금 위까지, 호칭 지름(골)과 안지름(산) 사이를 오가는 나선 면.
+   */
+  addTapThread(hole: TapHole): void {
+    const R = hole.diameter / 2;
+    // 구멍 안은 이미 깎였으므로 테두리 조금 바깥의 윗면을 본다
+    const top = this.maxHeightUnder(hole.x, hole.y, R + RIM_CELLS * this.grid.cell);
+    if (top === undefined) return;
+    const depth = THREAD_DEPTH_PER_PITCH * hole.pitch;
+    const end = hole.bottom + depth;
+    if (top - end <= hole.pitch) return;
+    const material = stockMaterial({ color: this.cut, side: THREE.DoubleSide });
+    // 보기 화면이 붙여 준 환경 맵을 그대로 쓴다 (나중에 더하는 물체라 PathViewer.add 를 거치지 않는다)
+    const ref = this.top.material;
+    material.envMap = ref.envMap;
+    material.envMapIntensity = ref.envMapIntensity;
+    const mesh = new THREE.Mesh(tapThreadGeometry(R, depth, hole.pitch, top, end), material);
+    mesh.position.set(hole.x, hole.y, 0);
+    mesh.userData.tapThread = true;
+    this.object.add(mesh);
   }
 
   /** (x, y) 중심 반경 radius 안 소재의 가장 높은 윗면 Z. 소재 밖이면 undefined */
@@ -243,4 +275,41 @@ export class StockMesh {
     mesh.position.set(this.x(0) + w / 2, this.y(0) + h / 2, bottom);
     return mesh;
   }
+}
+
+/**
+ * 암나사 면 (원점 중심, z = top → end). 반경 = R − depth × 삼각파(나선 위상):
+ * 위상 0 이 골(R), 0.5 가 산(R − depth). 한 바퀴에 피치만큼 내려간다 (오른나사).
+ */
+function tapThreadGeometry(R: number, depth: number, pitch: number, top: number, end: number): THREE.BufferGeometry {
+  const rows = Math.max(2, Math.ceil(((top - end) / pitch) * THREAD_ROWS_PER_PITCH));
+  const ring = THREAD_SEGMENTS + 1;
+  const pos = new Float32Array((rows + 1) * ring * 3);
+  for (let j = 0; j <= rows; j++) {
+    const z = top - ((top - end) * j) / rows;
+    for (let s = 0; s <= THREAD_SEGMENTS; s++) {
+      const th = (s / THREAD_SEGMENTS) * Math.PI * 2;
+      const phase = (((top - z) / pitch + th / (Math.PI * 2)) % 1 + 1) % 1;
+      const r = R - depth * (1 - Math.abs(2 * phase - 1));
+      const o = (j * ring + s) * 3;
+      pos[o] = r * Math.cos(th);
+      pos[o + 1] = r * Math.sin(th);
+      pos[o + 2] = z;
+    }
+  }
+  const index: number[] = [];
+  for (let j = 0; j < rows; j++) {
+    for (let s = 0; s < THREAD_SEGMENTS; s++) {
+      const a = j * ring + s;
+      const b = a + 1;
+      const c = a + ring;
+      const d = c + 1;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }

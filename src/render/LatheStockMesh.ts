@@ -1,6 +1,8 @@
 /**
  * 선반 소재 메시: 프로파일(바깥·안쪽 반경)을 닫힌 꺾은선으로 보고 주축(z) 둘레로 회전시킨다.
  * 꺾은선 = 바깥 반경 (왼쪽→오른쪽) + 안쪽 반경 (오른쪽→왼쪽). 깎인 Z 구간의 정점만 부분 갱신한다.
+ * 소재가 없는 칸(끝면 너머, 절단 홈)은 옆 소재 칸의 구멍 가장자리로 모은다: 그대로 반경 0 으로 그리면
+ * 끝면이 중심축까지 내려가 드릴·보링 구멍 입구를 막아 버린다.
  * 좌표는 선반 좌표 (x·y = 반경 방향, z = 주축), 소재 기준점(stockOrigin)으로 옮겨 놓는다.
  * 척은 자체 제작 단순 형상(원기둥)이다.
  */
@@ -18,6 +20,8 @@ import { THEME } from './theme';
 /** 둘레 분할 수 (저사양 PC 고려) */
 const SEGMENTS = 48;
 const CUT_EPSILON_MM = 1e-3;
+/** 빈 칸에서 소재 칸을 찾는 최대 거리 [칸] */
+const SOLID_SEARCH_CELLS = 4000;
 /** 척 조: 개수, 폭, 깊이(Z), 바깥 끝 (척 반경 비율) */
 const JAWS = 3;
 const JAW_WIDTH_MM = 18;
@@ -72,9 +76,13 @@ export class LatheStockMesh {
     for (let j = rect.j0; j <= rect.j1; j++) {
       this.heights.set(data.subarray((j - rect.j0) * w, (j - rect.j0 + 1) * w), j * nx + rect.i0);
     }
-    // 이웃 법선 때문에 한 칸 넓혀 갱신
-    const i0 = Math.max(0, rect.i0 - 1);
-    const i1 = Math.min(nx - 1, rect.i1 + 1);
+    // 이웃 법선 때문에 한 칸, 그리고 바뀐 소재 칸에 모이는 옆 빈 칸들까지 넓혀 갱신
+    let i0 = Math.max(0, rect.i0 - 1);
+    let i1 = Math.min(nx - 1, rect.i1 + 1);
+    while (i0 > 0 && !this.solid(i0 - 1) && rect.i0 - i0 < SOLID_SEARCH_CELLS) i0--;
+    while (i1 < nx - 1 && !this.solid(i1 + 1) && i1 - rect.i1 < SOLID_SEARCH_CELLS) i1++;
+    i0 = Math.max(0, i0 - 1);
+    i1 = Math.min(nx - 1, i1 + 1);
     this.write(i0, i1);
     const geom = this.mesh.geometry;
     for (const name of ['position', 'normal', 'color'] as const) {
@@ -115,10 +123,40 @@ export class LatheStockMesh {
 
   /** 꺾은선 점 k 의 (반경, z) */
   private point(k: number): [number, number] {
+    const { nx } = this.grid;
+    if (k < nx) {
+      const [outer, , z] = this.cellShape(k);
+      return [outer, z];
+    }
+    const [, inner, z] = this.cellShape(2 * nx - 1 - k);
+    return [inner, z];
+  }
+
+  /** 칸 i 에 소재가 있나 (바깥 반경 > 안쪽 반경) */
+  private solid(i: number): boolean {
+    const nx = this.grid.nx;
+    return (this.heights[i] ?? 0) > (this.heights[nx + i] ?? 0) + CUT_EPSILON_MM;
+  }
+
+  /** 칸 i 를 그릴 (바깥 반경, 안쪽 반경, z). 빈 칸은 가장 가까운 소재 칸의 구멍 가장자리 한 점 */
+  private cellShape(i: number): [number, number, number] {
     const { nx, originX, cell } = this.grid;
-    if (k < nx) return [this.heights[k] ?? 0, originX + (k + 0.5) * cell];
-    const i = 2 * nx - 1 - k;
-    return [this.heights[nx + i] ?? 0, originX + (i + 0.5) * cell];
+    const z = originX + (i + 0.5) * cell;
+    if (this.solid(i)) return [this.heights[i] ?? 0, this.heights[nx + i] ?? 0, z];
+    for (let d = 1; d <= SOLID_SEARCH_CELLS; d++) {
+      const l = i - d;
+      const r = i + d;
+      if (l < 0 && r >= nx) break;
+      if (l >= 0 && this.solid(l)) {
+        const h = this.heights[nx + l] ?? 0;
+        return [h, h, originX + (l + 1) * cell];
+      }
+      if (r < nx && this.solid(r)) {
+        const h = this.heights[nx + r] ?? 0;
+        return [h, h, originX + r * cell];
+      }
+    }
+    return [0, 0, z];
   }
 
   private build(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {

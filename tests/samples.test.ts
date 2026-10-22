@@ -10,6 +10,7 @@ import { analyzeProgram } from '../src/core/pipeline';
 import { demoLatheSetup, demoLatheSimSetup } from '../src/core/lathe/demo';
 import { analyzeLatheProgram } from '../src/core/lathe/pipeline';
 import { INNER_ROW, OUTER_ROW } from '../src/core/lathe/sim/profile';
+import { findTapHoles } from '../src/core/sim/mill/taps';
 
 /** 테스트 속도를 위해 격자를 조금 키운다 */
 const TEST_CELL_MM = 0.5;
@@ -61,6 +62,20 @@ describe('정상 예제: 진단·충돌 없이 끝까지 실행된다', () => {
       const f = Number(/G84[^\n]*F(\d+)/.exec(c)?.[1]);
       expect(f).toBeCloseTo((tools[t]?.pitch ?? 0) * rpm, 6);
     }
+  });
+
+  it('36-multi-tool: 탭 구멍 5개 (M6 네 귀퉁이 Z−12, M10 가운데 Z−14) 를 찾아 나사산을 그린다', () => {
+    const r = analyze('36-multi-tool');
+    const holes = findTapHoles(r.motions, demoSimSetup().tools);
+    const w = demoMachineSetup().workOffsets.G54;
+    expect(holes.map((h) => [h.x - w.x, h.y - w.y, h.diameter, h.pitch])).toEqual([
+      [8, 8, 6, 1],
+      [72, 8, 6, 1],
+      [72, 52, 6, 1],
+      [8, 52, 6, 1],
+      [40, 54, 10, 1.5],
+    ]);
+    expect(holes.map((h) => Math.round((h.bottom - w.z) * 1000) / 1000)).toEqual([-12, -12, -12, -12, -14]);
   });
 
   it('32-circle-boss: 보스 둘레 고리 부피 (반경 25~35, 깊이 5)', () => {

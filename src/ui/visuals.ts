@@ -7,6 +7,7 @@ import type { LatheSimSetup } from '../core/lathe/types';
 import type { SimConfig } from '../core/sim/engine';
 import type { DirtyRect } from '../core/sim/mill/heightmap';
 import type { SimSetup } from '../core/sim/mill/simulator';
+import type { TapHole } from '../core/sim/mill/taps';
 import type { GridInfo } from '../core/sim/protocol';
 import type { Vec3 } from '../core/types';
 import { LatheStockMesh } from '../render/LatheStockMesh';
@@ -27,6 +28,8 @@ export interface StockVisual {
   dispose(): void;
   /** 공구 번호·기계 좌표에서 실제 공구 끝과 소재 사이 거리 (공구 보정 측정 도우미). 소재가 없는 방향은 빠진다 */
   touch(tool: number, machine: Vec3): TouchGap[];
+  /** 다 깎은 탭 구멍의 나사산 면 (머시닝센터만) */
+  addTap?(hole: TapHole): void;
 }
 
 export interface MachineVisuals {
@@ -78,6 +81,7 @@ export function millVisuals(config: () => Extract<SimConfig, { kind: 'mill' }>, 
         object: mesh.object,
         applyPatch: (rect, data) => mesh.applyPatch(rect, data),
         dispose: () => mesh.dispose(),
+        addTap: (hole) => mesh.addTapThread(hole),
         touch: (n, m) => {
           // 실제 공구 끝(게이지 라인 − 실제 공구 길이)과 그 아래 소재 윗면
           const t = config().sim.tools[n];

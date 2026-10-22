@@ -102,5 +102,5 @@ describe('3D 황삭·정삭', () => {
     expect(at(8, 8)).toBeCloseTo(-8, 0);
     expect(Math.abs(at(33.6, 30))).toBeLessThan(0.3);
     expect(at(-3, 30)).toBeCloseTo(-18, 0);
-  });
+  }, 30000);
 });

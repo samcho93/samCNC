@@ -6,6 +6,7 @@ import { createProfile } from '../../src/core/lathe/sim/profile';
 import { LatheStockMesh } from '../../src/render/LatheStockMesh';
 import { LatheToolModel } from '../../src/render/LatheToolModel';
 import { latheToolParts } from '../../src/render/latheTools';
+import { StockMesh } from '../../src/render/StockMesh';
 import { toolPreview } from '../../src/render/ToolModel';
 
 /** 모든 꼭짓점이 유한한 값인 메시 개수 */
@@ -85,5 +86,58 @@ describe('선반 터렛', () => {
     // 바로 놓기 (NC 에디터 재생)
     t.setActive(4);
     expect(drum.rotation.z).toBeCloseTo(-Math.PI / 2, 6);
+  });
+});
+
+describe('선반 소재 메시', () => {
+  it('드릴 구멍 입구가 끝면에 열려 있다 (끝면이 중심축까지 내려가 구멍을 막지 않는다)', () => {
+    const sim = demoLatheSimSetup();
+    const p = createProfile(sim.stock, 0.5);
+    const R = sim.stock.diameter / 2;
+    // 끝면 Z0 까지 남기고, Z−20 까지 Ø20 구멍
+    for (let i = 0; i < p.nx; i++) {
+      const z = p.originX + (i + 0.5) * p.cell;
+      p.heights[i] = z < 0 ? R : 0;
+      p.heights[p.nx + i] = z < 0 && z > -20 ? 10 : 0;
+    }
+    const mesh = new LatheStockMesh(p, p.heights, sim.stock, sim.stockOrigin);
+    const body = mesh.object.children[0] as THREE.Mesh;
+    const pos = body.geometry.getAttribute('position');
+    // 끝면 근처(Z > −1)의 모든 정점은 구멍 반경(10) 이상
+    let minR = Infinity;
+    for (let k = 0; k < pos.count; k++) {
+      if (pos.getZ(k) > -1) minR = Math.min(minR, Math.hypot(pos.getX(k), pos.getY(k)));
+    }
+    expect(minR).toBeCloseTo(10, 3);
+  });
+});
+
+describe('머시닝센터 소재 메시', () => {
+  it('탭 구멍에 윗면부터 탭 끝 위까지 나사산 면을 덧그린다 (골 = 호칭 반경, 산 = 반경 − 0.541 × 피치)', () => {
+    // 40 × 40 소재 (윗면 Z0), 가운데 M10 구멍 Z−14
+    const cell = 0.5;
+    const nx = 80;
+    const heights = new Float32Array(nx * nx);
+    for (let j = 0; j < nx; j++) {
+      for (let i = 0; i < nx; i++) heights[j * nx + i] = Math.hypot((i + 0.5) * cell - 20, (j + 0.5) * cell - 20) <= 5 ? -14 : 0;
+    }
+    const mesh = new StockMesh({ originX: 0, originY: 0, cell, nx, ny: nx, top: 0, bottom: -30 }, heights);
+    const before = mesh.object.children.length;
+    mesh.addTapThread({ motionIndex: 0, x: 20, y: 20, bottom: -14, diameter: 10, pitch: 1.5 });
+    expect(mesh.object.children.length).toBe(before + 1);
+    const thread = mesh.object.children.at(-1) as THREE.Mesh;
+    const box = new THREE.Box3().setFromObject(thread);
+    expect(box.max.z).toBeCloseTo(0, 6);
+    expect(box.min.z).toBeCloseTo(-14 + 0.541 * 1.5, 6);
+    const pos = thread.geometry.getAttribute('position');
+    let rMin = Infinity;
+    let rMax = 0;
+    for (let k = 0; k < pos.count; k++) {
+      const r = Math.hypot(pos.getX(k), pos.getY(k));
+      rMin = Math.min(rMin, r);
+      rMax = Math.max(rMax, r);
+    }
+    expect(rMax).toBeCloseTo(5, 3);
+    expect(rMin).toBeCloseTo(5 - 0.541 * 1.5, 3);
   });
 });

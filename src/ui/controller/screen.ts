@@ -171,6 +171,10 @@ export class ControllerScreen {
       this.stock?.applyPatch(rect, data);
       this.viewer?.requestRender();
     };
+    this.sim.onTap = (hole) => {
+      this.stock?.addTap?.(hole);
+      this.viewer?.requestRender();
+    };
     this.sim.onDone = (cursor, summary) => {
       this.controller.acknowledge(cursor.index, cursor.fraction);
       const fresh = summary.collisions.slice(this.seenCollisions);
