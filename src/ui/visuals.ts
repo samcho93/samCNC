@@ -34,8 +34,8 @@ export interface MachineVisuals {
   /** 지금 쓰는 시뮬레이션 설정 (워커 초기화용) */
   config(): SimConfig;
   createStock(grid: GridInfo, heights: Float32Array): StockVisual;
-  /** 공구 번호의 모델로 바꾸고, 기계 좌표 위치에 실제 공구를 놓는다 */
-  placeTool(tool: number, machine: Vec3): void;
+  /** 공구 번호의 모델로 바꾸고, 기계 좌표 위치에 실제 공구를 놓는다. smooth 면 선반 터렛이 animate 로 돌아간다 */
+  placeTool(tool: number, machine: Vec3, smooth?: boolean): void;
   /**
    * 주축 회전 표시: 실제 시간 dt [s] 동안 회전수 rpm, 방향 dir 로 돌린다 (머시닝센터는 공구, 선반은 소재·척).
    * 돌렸으면 true (화면을 다시 그려야 한다). 화면 회전 속도는 눈으로 볼 수 있게 상한을 둔다.
@@ -49,7 +49,7 @@ export interface MachineVisuals {
   onStockReady(viewer: PathViewer, grid: GridInfo): void;
   /** 선반 척 풀기·물기 (조가 움직인다). 머시닝센터는 없음 */
   setChuckOpen?(open: boolean): void;
-  /** 움직이는 부분(척 조) 진행. 움직였으면 true */
+  /** 움직이는 부분(척 조, 터렛 인덱스) 진행. 움직였으면 true */
   animate?(dt: number): boolean;
 }
 
@@ -112,7 +112,10 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
       chuckOpen = open;
       stock?.setChuckOpen(open);
     },
-    animate: (dt) => stock?.animate(dt) ?? false,
+    animate: (dt) => {
+      const jaws = stock?.animate(dt) ?? false;
+      return tool.animate(dt) || jaws;
+    },
     toolObject: tool.object,
     config,
     createStock: (grid, heights) => {
@@ -136,10 +139,10 @@ export function latheVisuals(config: () => Extract<SimConfig, { kind: 'lathe' }>
         },
       };
     },
-    placeTool: (n, m) => {
+    placeTool: (n, m, smooth) => {
       // 터렛 전체를 터렛 기준점(기계 좌표)에 놓고, 선택한 공구가 주축을 보게 돌린다
       tool.setTools(config().sim.tools);
-      tool.setActive(n);
+      tool.setActive(n, smooth);
       tool.setPosition(m.x, 0, m.z);
     },
     spin: (dt, rpm, dir) => {

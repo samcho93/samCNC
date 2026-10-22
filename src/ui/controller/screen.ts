@@ -225,7 +225,7 @@ export class ControllerScreen {
     const key = `${m.x},${m.y},${m.z},${c.state.tool}`;
     if (key !== this.lastMachine) {
       this.lastMachine = key;
-      this.spec.visuals.placeTool(c.state.tool, m);
+      this.spec.visuals.placeTool(c.state.tool, m, true);
       this.moveMachine();
       this.viewer?.requestRender();
     }

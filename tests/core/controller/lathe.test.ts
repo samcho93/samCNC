@@ -112,6 +112,20 @@ describe('LatheController: 운전과 수동 조작', () => {
     expect(c.absolutePosition()).toEqual({ x: 50, y: 0, z: 100 });
     expect(sink.motions.length).toBeGreaterThan(3);
   });
+
+  it('AUTO 운전 중에도 장착 공구가 T 지령을 따라 바뀐다 (터렛 회전 표시)', () => {
+    const { c } = make();
+    home(c);
+    c.setProgram('G21 G99\nT0101\nG00 X60. Z10.\nT0303\nG00 X60. Z5.\nG00 X100. Z100.\nT0505\nG00 X0. Z5.\nG00 X100. Z100.\nM30');
+    c.setMode('auto');
+    c.cycleStart();
+    const seen: number[] = [];
+    for (let i = 0; i < 100000 && c.run === 'running'; i++) {
+      c.tick(0.05);
+      if (seen.at(-1) !== c.state.tool) seen.push(c.state.tool);
+    }
+    expect(seen).toEqual([1, 3, 5]);
+  });
 });
 
 describe('LatheController: 공구 보정 측정', () => {

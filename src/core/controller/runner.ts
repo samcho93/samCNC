@@ -264,6 +264,9 @@ export class JobRunner<S extends KernelState> {
     const c = motionCursorAt(job.pb, t);
     this.sink.cutTo(job.base + c.index, c.fraction);
     this.state.machine = machinePositionAt(job.pb, t) ?? this.state.machine;
+    // 장착 공구도 지금 이동을 따라간다 (선반 터렛 회전, 주축 공구 표시)
+    const now = motions[Math.min(c.index, motions.length - 1)];
+    if (now && now.ctx.tool > 0) this.state.tool = now.ctx.tool;
   }
 
   /** 시뮬레이션이 확인한 위치의 작업 시각 */

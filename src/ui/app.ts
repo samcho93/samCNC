@@ -88,6 +88,7 @@ export function mountApp(root: HTMLElement): void {
       runProgram();
     },
     () => editor.value,
+    loadProgram(profile),
   );
   const materialSelect = buildMaterialSelect(material);
   material.onChange(() => runProgram());
@@ -400,6 +401,7 @@ function buildSamplePicker(
   machine: MachineProfile['kind'],
   onLoad: (sample: Sample) => void,
   current: () => string,
+  initial: string,
 ): HTMLElement {
   const list = samplesFor(machine);
   const box = h('div', 'sample-picker');
@@ -421,13 +423,18 @@ function buildSamplePicker(
     select.append(group);
   }
   const desc = text('p', '', 'hint sample-desc');
+  // 불러온 예제는 목록에 이름을 남긴다 (처음 열 때 프로그램이 예제 그대로면 그 예제)
+  let shown = list.find((x) => x.source === initial)?.id ?? '';
+  select.value = shown;
   select.addEventListener('change', () => {
     const s = sampleById(select.value);
-    select.value = '';
+    select.value = shown;
     if (!s) return;
     const isSample = SAMPLES.some((x) => x.source === current());
     if (!isSample && current().trim() !== '' && !window.confirm(STRINGS.sampleReplaceConfirm)) return;
     onLoad(s);
+    shown = s.id;
+    select.value = shown;
     const mat = MATERIALS[s.material ?? DEFAULT_MATERIAL[machine]];
     desc.textContent = `${s.title} (${STRINGS.materialLabel}: ${mat.name}): ${s.description}`;
   });

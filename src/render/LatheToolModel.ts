@@ -23,6 +23,8 @@ const BODY_LENGTH_MM = 60;
 const TURRET_COLOR = 0x2d5fb0;
 /** 스테이션마다 붙은 공구 블록 (드럼 면에서 바깥으로) */
 const BLOCK = { out: 24, halfWidth: 32, z0: TURRET_FRONT_Z + 6, z1: TURRET_FRONT_Z + 56 };
+/** 터렛 인덱스 회전 속도 [rad/s] (한 스테이션 30° ≈ 0.17초) */
+const TURRET_INDEX_RAD_PER_S = Math.PI;
 
 export class LatheToolModel {
   readonly object = new THREE.Group();
@@ -30,6 +32,8 @@ export class LatheToolModel {
   private readonly drum = new THREE.Group();
   private tools: Record<number, LatheToolDef> | undefined;
   private active = 1;
+  /** 지금 드럼 각도 (부드럽게 돌릴 때 목표 −stationAngle(active) 로 다가간다) */
+  private angle = 0;
   /** 절삭유 호스 (돌지 않는 몸통에 달려 있고, 선택한 공구 끝을 겨눈다) */
   private readonly hose = new CoolantHose();
 
@@ -71,11 +75,25 @@ export class LatheToolModel {
     this.applyRotation();
   }
 
-  /** 선택한 공구 (0 이면 그대로) */
-  setActive(tool: number): void {
+  /** 선택한 공구 (0 이면 그대로). smooth 면 animate 로 짧은 쪽으로 돌아간다 */
+  setActive(tool: number, smooth = false): void {
     if (tool <= 0 || tool === this.active) return;
     this.active = tool;
-    this.applyRotation();
+    if (smooth) this.aimHose();
+    else this.applyRotation();
+  }
+
+  /** 터렛 인덱스 회전을 dt 만큼 진행. 돌았으면 true */
+  animate(dt: number): boolean {
+    const target = -stationAngle(this.active);
+    let diff = (target - this.angle) % (2 * Math.PI);
+    if (diff > Math.PI) diff -= 2 * Math.PI;
+    if (diff < -Math.PI) diff += 2 * Math.PI;
+    if (Math.abs(diff) < 1e-6) return false;
+    const step = TURRET_INDEX_RAD_PER_S * dt;
+    this.angle = Math.abs(diff) <= step ? target : this.angle + Math.sign(diff) * step;
+    this.drum.rotation.z = this.angle;
+    return true;
   }
 
   setPosition(x: number, y: number, z: number): void {
@@ -88,7 +106,8 @@ export class LatheToolModel {
   }
 
   private applyRotation(): void {
-    this.drum.rotation.z = -stationAngle(this.active);
+    this.angle = -stationAngle(this.active);
+    this.drum.rotation.z = this.angle;
     this.aimHose();
   }
 

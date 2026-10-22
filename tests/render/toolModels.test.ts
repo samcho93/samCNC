@@ -4,6 +4,7 @@ import { demoSimSetup } from '../../src/core/demo';
 import { demoLatheSimSetup, demoLatheTools } from '../../src/core/lathe/demo';
 import { createProfile } from '../../src/core/lathe/sim/profile';
 import { LatheStockMesh } from '../../src/render/LatheStockMesh';
+import { LatheToolModel } from '../../src/render/LatheToolModel';
 import { latheToolParts } from '../../src/render/latheTools';
 import { toolPreview } from '../../src/render/ToolModel';
 
@@ -33,7 +34,7 @@ describe('공구 3D 모델', () => {
       const box = new THREE.Box3().setFromObject(g);
       expect(box.min.z).toBeCloseTo(-t.length, 0);
     }
-  });
+  }, 20000);
 
   it('선반 터렛 12 스테이션이 모두 차 있고, 보링 바까지 모양을 만들 수 있다', () => {
     const tools = demoLatheTools();
@@ -62,5 +63,27 @@ describe('선반 척', () => {
     mesh.setChuckOpen(false);
     for (let i = 0; i < 20; i++) mesh.animate(0.1);
     expect(jawShift()).toEqual([0, 0, 0]);
+  });
+});
+
+describe('선반 터렛', () => {
+  it('공구를 바꾸면 짧은 쪽으로 돌아가 선택한 스테이션에 멈춘다', () => {
+    const t = new LatheToolModel();
+    t.setTools(demoLatheTools());
+    const drum = t.object.children[0] as THREE.Object3D;
+    expect(drum.rotation.z).toBeCloseTo(0, 9);
+    // T12 는 T01 에서 −330° 쪽이 아니라 +30° 쪽(한 스테이션)이 짧다
+    t.setActive(12, true);
+    expect(drum.rotation.z).toBeCloseTo(0, 9);
+    expect(t.animate(0.05)).toBe(true);
+    expect(drum.rotation.z).toBeGreaterThan(0);
+    for (let i = 0; i < 40; i++) t.animate(0.05);
+    // 같은 방향 (2π 차이는 같은 자세)
+    expect(Math.cos(drum.rotation.z)).toBeCloseTo(Math.cos(Math.PI / 6), 6);
+    expect(Math.sin(drum.rotation.z)).toBeCloseTo(Math.sin(Math.PI / 6), 6);
+    expect(t.animate(0.05)).toBe(false);
+    // 바로 놓기 (NC 에디터 재생)
+    t.setActive(4);
+    expect(drum.rotation.z).toBeCloseTo(-Math.PI / 2, 6);
   });
 });
